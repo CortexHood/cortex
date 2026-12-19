@@ -3,6 +3,7 @@ import type { AgentEvent, AgentState, LiveMsg, MemoryData, StateSnapshot, Stats,
 import { serverNow, Tick } from './clock';
 import { summary } from './Console';
 import { Detail } from './Focus';
+import { isCodeStep, RepoCtx } from './Repo';
 import { ago, clock, secs, short, eth } from './fmt';
 import { merge, type OpEntry, type Span } from './useFeed';
 
@@ -288,7 +289,10 @@ export function Overview({ events, pinned, state, stats, ops, spans, opLog, lost
   }, [all]);
   const showSleep = sleeping && !lost && (!onStage || onStage.endedAt != null);
 
+  const inCode = !lost && ops.some((o) => isCodeStep(o.action));
+
   return (
+    <RepoCtx.Provider value={state?.github}>
     <div className="ov">
       <div className="ov-main">
         <Stage step={onStage} name={name} lost={lost} sleeping={sleeping} awake={!sleeping && !lost && state?.status !== 'idle'} sleptAt={finished?.ts} nextWakeAt={state?.nextWakeAt} account={finished?.body?.split('\n')[0]} wake={state?.cycle ?? 0} stepNo={stepsThisWake} />
@@ -314,7 +318,7 @@ export function Overview({ events, pinned, state, stats, ops, spans, opLog, lost
           </div>
         </section>
 
-        <Source github={state?.github} now={now} />
+        <Source github={state?.github} now={now} active={inCode} />
 
         <section className="tile t-wallet">
           <header><h3>Wallet</h3><span>{state?.wallet.address ? short(state.wallet.address) : 'not connected'}</span></header>
@@ -341,17 +345,18 @@ export function Overview({ events, pinned, state, stats, ops, spans, opLog, lost
         </section>
       </aside>
     </div>
+    </RepoCtx.Provider>
   );
 }
 
 /** Where he runs from: his own public repository, which he also commits to. The loop is the point. */
-function Source({ github, now }: { github?: AgentState['github']; now: number }) {
+function Source({ github, now, active }: { github?: AgentState['github']; now: number; active: boolean }) {
   if (!github?.url) return null;
   const where = github.url.replace(/^https:\/\//, '');
   const n = github.ownCommits ?? 0;
   return (
-    <section className="tile t-src">
-      <header><h3>Code</h3><span>public</span></header>
+    <section className={`tile t-src ${active ? 'active' : ''}`}>
+      <header><h3>Code</h3><span>{active ? 'he is in it now' : 'public'}</span></header>
       <p className="src-say">He runs from his own repository, and rewrites that same repository himself.</p>
       <div className="src-loop">
         <svg viewBox="0 0 36 84" aria-hidden="true">

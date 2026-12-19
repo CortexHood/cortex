@@ -2,6 +2,7 @@ import type { LiveMsg } from '../../shared/events';
 import { colorOf } from './actions';
 import { Tick } from './clock';
 import { secs } from './fmt';
+import { isCodeStep, RepoStep } from './Repo';
 import type { OpEntry } from './useFeed';
 
 const json = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2));
@@ -75,6 +76,7 @@ export function Detail({ msg, live }: { msg: LiveMsg; live: boolean }) {
         </>
       );
     case 'tool':
+      if (isCodeStep(d.name)) return <RepoStep name={d.name} input={d.input} output={d.output} live={live} startedAt={msg.startedAt} />;
       return (
         <div className="f-io">
           <div><span className="sub">Sent to {d.name}</span><pre>{json(d.input)}</pre></div>
