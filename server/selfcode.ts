@@ -22,7 +22,8 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { leaks, redact } from './secrets';
+import { allowedHosts, leaks, redact } from './secrets';
+export { allowedHosts };
 
 const DATA_ROOT = resolve(process.env.DATA_DIR ?? 'data');
 const REPO = resolve(process.env.SELF_REPO_DIR ?? join(DATA_ROOT, 'repo'));
@@ -157,11 +158,6 @@ export function diff() {
 /** Credentials the operator has chosen to hand the agent: anything named SELF_* in the environment. */
 export const secretNames = () => Object.keys(process.env).filter((k) => k.startsWith('SELF_') && !/^SELF_(REPO_DIR|DRAFT_DIR|DATA_DIR)$/.test(k) && !/^SELF_X_/.test(k) && process.env[k]).sort();
 const secrets = () => Object.fromEntries(secretNames().map((k) => [k, process.env[k]!]));
-/** Hosts the agent's own tools may contact. Only the operator can change the list (TOOL_ALLOWED_HOSTS, comma separated). */
-export const allowedHosts = () =>
-  (process.env.TOOL_ALLOWED_HOSTS ?? 'api.dexscreener.com,api.coingecko.com,api.github.com,en.wikipedia.org')
-    .split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
-
 // ---------- the sandbox ----------
 
 type Ran = { ok: true; spec?: Spec; hasTest?: boolean; tested?: boolean; result?: unknown } | { ok: false; error: string };

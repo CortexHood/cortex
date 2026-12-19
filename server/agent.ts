@@ -390,6 +390,15 @@ const firstLine = (s: string, n = 80) => {
 };
 const tryJson = (s: string) => { try { return JSON.parse(s); } catch { return s; } };
 
+/** If the chain's endpoint is one its tools may reach, tell it so it can read the chain itself. */
+function chainNote() {
+  const rpc = process.env.WALLET_RPC_URL?.trim();
+  try {
+    if (!rpc || !sc.allowedHosts().includes(new URL(rpc).host.toLowerCase())) return '';
+  } catch { return ''; }
+  return `The chain your wallet and token live on answers standard Ethereum JSON-RPC at ${rpc}. Tools you write can read it with fetch: balances (eth_getBalance), anything a contract exposes (eth_call), and transfers of your token (eth_getLogs). It is read-only for you: you hold no key, so nothing you send there can move money.`;
+}
+
 function wakePrompt(cycle: number) {
   return wakeContext(cycle, [`Spent today: ${usd(spentToday())} of a ${usd(DAILY_USD)} daily budget for thinking.`]);
 }
@@ -441,6 +450,7 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
       sc.lastChange() ? `Last change to your code: ${sc.lastChange()}.` : '',
       creds.length ? `Credentials your operator has handed you (available to your tools as env.secrets.NAME): ${creds.join(', ')}.` : 'Your operator has not handed you any credentials yet.',
       `Hosts your own tools may contact (https only): ${sc.allowedHosts().join(', ') || 'none'}.`,
+      chainNote(),
     ].filter(Boolean).join('\n'),
     rules ? `## Rules you wrote for yourself (instructions.md)\n${rules}` : '',
   ].filter(Boolean).join('\n\n');

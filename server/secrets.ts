@@ -5,12 +5,19 @@
 const LOOKS_SECRET = /(KEY|TOKEN|SECRET|PASSWORD|PRIVATE|SEED|MNEMONIC)/i;
 const PRIVATE_ADDRESS = /(BASE_URL|RPC_URL)$/i;
 
+/** Hosts the agent's own tools may contact, https only. Only the operator can change the list (TOOL_ALLOWED_HOSTS, comma separated). */
+export const allowedHosts = () =>
+  (process.env.TOOL_ALLOWED_HOSTS ?? 'rpc.mainnet.chain.robinhood.com,api.dexscreener.com,api.coingecko.com,api.github.com,en.wikipedia.org')
+    .split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+/** An address the operator lets the agent's tools use is by definition not private. */
+const isOpen = (value: string) => { try { return allowedHosts().includes(new URL(value).host.toLowerCase()); } catch { return false; } };
+
 function sensitive(): [string, string][] {
   const out: [string, string][] = [];
   for (const [name, value] of Object.entries(process.env)) {
     if (!value || value.length < 8) continue;
     if (name.startsWith('SELF_') || LOOKS_SECRET.test(name)) out.push([name, value]);
-    else if (PRIVATE_ADDRESS.test(name)) {
+    else if (PRIVATE_ADDRESS.test(name) && !isOpen(value)) {
       out.push([name, value]);
       try { const host = new URL(value).host; if (host.length >= 4) out.push([name, host]); } catch { /* not a URL */ }
     }
