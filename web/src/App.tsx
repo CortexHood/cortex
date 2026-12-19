@@ -73,7 +73,6 @@ export function App() {
       <header className="top">
         <div className="brand">
           <h1 className={lost ? 'lost' : connected ? 'live' : 'wait'} title={lost ? 'Signal lost' : connected ? `Live${link.rttMs != null ? `, ${Math.round(link.rttMs)} ms` : ''}` : 'Reconnecting'}>{state?.name ?? 'CORTEX'}</h1>
-          <span className="sub">a mind, observed</span>
         </div>
         <nav className="tabs">
           <button className={tab === 'overview' ? 'active' : ''} onClick={() => go('overview')}>Overview</button>

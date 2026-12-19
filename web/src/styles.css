@@ -942,3 +942,7 @@ body { font-family: var(--serif); }
   .ca .ca-short { display: none; }
   .tabs { grid-row: 3; }
 }
+
+/* ---------- Header lines up with the page column ---------- */
+.top { align-items: center; }
+@media (min-width: 961px) { .top { padding-left: max(32px, calc((100% - 1240px) / 2 + 32px)); padding-right: max(32px, calc((100% - 1240px) / 2 + 32px)); } }
