@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { serverNow, Tick } from './clock';
-import { clock, secs } from './fmt';
+import { clock, secs, short } from './fmt';
 import { Log } from './Log';
 import { Overview } from './Overview';
 import { useFeed } from './useFeed';
@@ -12,6 +12,22 @@ const STATUS_LABEL: Record<string, string> = {
   acting: 'Acting',
   sleeping: 'Resting',
 };
+
+/** The token's contract address. Click to copy. */
+function Ca({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    navigator.clipboard?.writeText(value).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {});
+  };
+  return (
+    <button className={`ca ${copied ? 'copied' : ''}`} onClick={copy} title="Copy contract address" aria-label={`Contract address ${value}. Click to copy.`}>
+      <b>CA</b>
+      <span className="ca-full">{value}</span>
+      <span className="ca-short">{short(value, 6)}</span>
+      <em>{copied ? 'copied' : 'copy'}</em>
+    </button>
+  );
+}
 
 // Where CORTEX lives outside this page.
 const LINKS = { x: 'https://x.com/CortexHood', github: 'https://github.com/CortexHood/cortex' };
@@ -65,6 +81,7 @@ export function App() {
             Full log <span className="count">{total.toLocaleString()}</span>
           </button>
         </nav>
+        {state?.ca && <Ca value={state.ca} />}
         <div className="links">
           <a href={LINKS.x} target="_blank" rel="noreferrer" aria-label="CORTEX on X" title="CORTEX on X">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.9 2H22l-7.2 8.2L23 22h-6.6l-5.2-6.8L5.3 22H2.2l7.7-8.8L1.6 2h6.8l4.7 6.2L18.9 2Zm-1.2 18h1.8L7.2 3.9H5.3L17.7 20Z" /></svg>

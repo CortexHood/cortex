@@ -100,6 +100,7 @@ export function startSimulator() {
     wallet: { address: '0x51d0000000000000000000000000000000005151', balanceEth: balance, feesEarnedEth: fees },
     token: { symbol: 'SIM', mint: 'SiMuLaTeDmiNtxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', priceUsd: null },
     github: { repo: 'example/agent-self' },
+    ca: process.env.CONTRACT_ADDRESS?.trim() || '0x00000000000000000000000000000000c0de0000',
     x: { handle: 'CortexHood', followers: store.getState().x?.followers },
   });
 

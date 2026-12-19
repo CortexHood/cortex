@@ -101,6 +101,9 @@ export async function refresh(emit: Emit): Promise<string> {
     }
   } else lines.push('- Wallet: no address set yet, so there is no balance to show.');
 
+  const ca = process.env.CONTRACT_ADDRESS?.trim();
+  if (ca) lines.push(`- Your token's contract address: ${ca}. It is shown on your public page.`);
+
   if (followers != null || balance != null) db.prepare('INSERT OR REPLACE INTO score (ts, followers, balance_eth) VALUES (?, ?, ?)').run(Date.now(), followers, balance);
   return `## Scoreboard\nMeasured for you directly from X and the blockchain. These are the real numbers; judge yourself by them, not by how a post felt.\n${lines.join('\n')}`;
 }

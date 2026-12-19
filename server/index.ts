@@ -145,4 +145,9 @@ server.listen(PORT, () => {
   if (MODE === 'sim') startSimulator();
   else if (MODE === 'external') store.setState({ mode: 'live' });
   else startAgent();
+  // Public addresses the operator sets as variables on the host. They appear on the page as soon as they are set.
+  if (MODE !== 'sim') {
+    const address = process.env.WALLET_ADDRESS?.trim();
+    store.setState({ ca: process.env.CONTRACT_ADDRESS?.trim() || undefined, ...(address ? { wallet: { ...store.getState().wallet, address } } : {}) });
+  }
 });

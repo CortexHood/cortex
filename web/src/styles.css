@@ -923,3 +923,22 @@ body { font-family: var(--serif); }
 @media (max-width: 640px) { .tabs { grid-row: 2; } .top { row-gap: 12px; } }
 @media (prefers-reduced-motion: reduce) { .brand h1::after { animation: none !important; } }
 @media (max-width: 640px) { .tabs { margin: 0 -16px; } .top { padding-left: 16px; padding-right: 16px; } }
+
+/* ---------- Contract address in the header ---------- */
+.ca { display: inline-flex; align-items: baseline; gap: 10px; align-self: center; padding: 7px 12px; border: 1px solid var(--border); border-radius: 8px; font: 12px var(--mono); color: var(--ink); white-space: nowrap; transition: border-color 0.15s, background 0.15s; min-width: 0; }
+.ca b { font-weight: 600; letter-spacing: 0.1em; color: var(--signal); }
+.ca .ca-full, .ca .ca-short { font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+.ca .ca-short { display: none; }
+.ca em { font-style: normal; font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
+.ca:hover { border-color: var(--axis); background: rgba(255, 255, 255, 0.04); }
+.ca:hover em { color: var(--ink); }
+.ca.copied { border-color: var(--signal); }
+.ca.copied em { color: var(--signal); }
+.ca:focus-visible { outline: 1px solid var(--signal); outline-offset: 2px; }
+@media (max-width: 1240px) { .ca .ca-full { display: none; } .ca .ca-short { display: inline; } }
+@media (max-width: 640px) {
+  .ca { grid-column: 1 / -1; grid-row: 2; justify-content: space-between; padding: 10px 12px; }
+  .ca .ca-full { display: inline; flex: 1; min-width: 0; font-size: 11px; }
+  .ca .ca-short { display: none; }
+  .tabs { grid-row: 3; }
+}

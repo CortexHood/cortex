@@ -92,6 +92,8 @@ export interface AgentState {
   /** While sleeping: when the next cycle is due (epoch ms). */
   nextWakeAt?: number | null;
   wallet: { address: string; balanceEth: number; feesEarnedEth: number };
+  /** The token's contract address, shown in the page header. Set by the operator. */
+  ca?: string;
   token: { symbol: string; mint: string; priceUsd: number | null };
   github: { repo: string };
   x: { handle: string; followers?: number };
