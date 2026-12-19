@@ -6,7 +6,6 @@ import { EVENT_KINDS, type EventKind, type LiveMsg, type NewEvent } from '../sha
 import { MODE } from './mode';
 import { store } from './store';
 import { startAgent } from './agent';
-import { startSimulator } from './simulator';
 
 // In production the host (Railway) chooses the port. In development the web dev server owns PORT, so it is ignored.
 const PORT = Number(process.env.API_PORT ?? (process.env.NODE_ENV === 'production' ? process.env.PORT : undefined) ?? 8787);
@@ -142,12 +141,9 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`event log server on http://localhost:${PORT}`);
   console.log(`agent mode: ${MODE}`);
-  if (MODE === 'sim') startSimulator();
-  else if (MODE === 'external') store.setState({ mode: 'live' });
+  if (MODE === 'external') store.setState({ mode: 'live' });
   else startAgent();
   // Public addresses the operator sets as variables on the host. They appear on the page as soon as they are set.
-  if (MODE !== 'sim') {
-    const address = process.env.WALLET_ADDRESS?.trim();
-    store.setState({ ca: process.env.CONTRACT_ADDRESS?.trim() || undefined, ...(address ? { wallet: { ...store.getState().wallet, address } } : {}) });
-  }
+  const address = process.env.WALLET_ADDRESS?.trim();
+  store.setState({ ca: process.env.CONTRACT_ADDRESS?.trim() || undefined, ...(address ? { wallet: { ...store.getState().wallet, address } } : {}) });
 });

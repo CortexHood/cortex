@@ -2,13 +2,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { scrub } from './secrets';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { MODE } from './mode';
 import { actionOf } from '../shared/events';
 import type { AgentEvent, AgentState, EventKind, LiveMsg, NewEvent, Span, StateSnapshot, Stats } from '../shared/events';
 
-// The simulator and the real agent never share a log.
 const DATA_DIR = process.env.DATA_DIR ?? 'data'; // on Railway: the mounted volume, so memory survives redeploys
-const DB_PATH = process.env.DB_PATH ?? `${DATA_DIR}/${MODE === 'sim' ? 'sim.db' : 'live.db'}`;
+const DB_PATH = process.env.DB_PATH ?? `${DATA_DIR}/live.db`;
 mkdirSync(dirname(DB_PATH), { recursive: true });
 
 export const db = new DatabaseSync(DB_PATH);

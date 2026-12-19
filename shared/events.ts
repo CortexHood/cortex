@@ -84,7 +84,7 @@ export interface ToolData {
 
 export interface AgentState {
   name: string;
-  mode: 'simulated' | 'live';
+  mode: 'live';
   status: 'idle' | 'reading' | 'thinking' | 'acting' | 'sleeping';
   activity: string;
   startedAt: number;
