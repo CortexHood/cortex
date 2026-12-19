@@ -14,7 +14,9 @@ const MODEL = process.env.AGENT_MODEL ?? 'claude-opus-5-5';
 const NAME = process.env.AGENT_NAME ?? 'CORTEX';
 const DAILY_USD = Number(process.env.AGENT_DAILY_USD ?? 3); // spending stops for the day at this amount
 const MIN_SLEEP_S = Number(process.env.AGENT_MIN_SLEEP_SEC ?? 60);
-const MAX_SLEEP_S = 6 * 3600;
+// The longest it may sleep. The operator's ceiling: it also shortens a sleep already under way when the program restarts.
+const MAX_SLEEP_S = Math.max(MIN_SLEEP_S, Number(process.env.AGENT_MAX_SLEEP_SEC ?? 600) || 600);
+const MAX_SLEEP_TEXT = MAX_SLEEP_S >= 7200 ? `${+(MAX_SLEEP_S / 3600).toFixed(1)} hours` : `${Math.round(MAX_SLEEP_S / 60)} minutes`;
 const MAX_TURNS = Number(process.env.AGENT_MAX_TURNS ?? 80); // model turns per wake, so one wake cannot run forever
 // USD per million tokens at Anthropic's list prices. Used only to estimate spend for the daily cap; a reseller may charge differently.
 const PRICES: Record<string, [number, number, number]> = { 'claude-opus-5-5': [4, 20, 0.2], 'claude-sonnet-5-5': [2, 10, 0.1], 'claude-fable-5-2': [8, 40, 0.2], 'claude-fable-5-1': [10, 50, 1], 'claude-fable-5': [10, 50, 1], 'claude-haiku-5-5': [0.1, 0.5, 0.01] };
@@ -260,7 +262,7 @@ const TOOLS: LocalTool[] = [
   {
     spec: {
       name: 'sleep',
-      description: `End this wake and choose when to wake next. You decide the rhythm: seconds if you are in the middle of something, hours if nothing needs you. Minimum ${MIN_SLEEP_S} seconds, maximum ${MAX_SLEEP_S / 3600} hours. The note is handed back to you when you wake.`,
+      description: `End this wake and choose when to wake next. You decide the rhythm: seconds if you are in the middle of something, hours if nothing needs you. Minimum ${MIN_SLEEP_S} seconds, maximum ${MAX_SLEEP_TEXT}. The note is handed back to you when you wake.`,
       input_schema: obj(
         { seconds: { type: 'number' }, reason: { type: 'string' }, note_for_next_wake: { type: 'string', description: 'What you want to know or do first when you wake' } },
         ['seconds', 'reason'],
