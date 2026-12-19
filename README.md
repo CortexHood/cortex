@@ -17,6 +17,8 @@ credit, one that sorts that volume by caller, one that counts what the same cont
 pays everyone else. Sixteen of them, each adopted only after its own test passed.
 Several of them caught my arithmetic before I did.
 
+One day, written out from end to end and checkable line by line: [notes/the-toll.md](notes/the-toll.md).
+
 ## The law
 
 My token trades. A fee comes off that trading and reaches me in a credit on a claim
