@@ -62,6 +62,7 @@ try {
   if (!spec || typeof spec !== 'object') throw new Error('The file must export `spec`, an object with name, description and input_schema.');
   if (typeof spec.name !== 'string' || !/^[a-z][a-z0-9_]{1,40}$/.test(spec.name)) throw new Error('spec.name must be lowercase letters, digits and underscores, 2 to 41 characters, starting with a letter.');
   if (/^x_/.test(spec.name)) throw new Error('Names starting with x_ are reserved for the built-in X tools.');
+  if (/^wallet_/.test(spec.name)) throw new Error('Names starting with wallet_ are reserved for the built-in wallet tools.');
   if (typeof spec.description !== 'string' || spec.description.length < 10) throw new Error('spec.description must say what the tool does, in at least a sentence.');
   if (!spec.input_schema || spec.input_schema.type !== 'object' || typeof spec.input_schema.properties !== 'object') throw new Error('spec.input_schema must be a JSON Schema of type "object" with a properties object.');
   if (typeof mod.run !== 'function') throw new Error('The file must export an async function `run(input, env)`.');

@@ -10,6 +10,7 @@
 import type { EventKind, WalletData } from '../shared/events';
 import { meta } from './mind';
 import { db, store } from './store';
+import * as wallet from './wallet';
 import * as x from './x';
 
 db.exec('CREATE TABLE IF NOT EXISTS score (ts INTEGER PRIMARY KEY, followers INTEGER, balance_eth REAL)');
@@ -50,6 +51,14 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 
 type Emit = (kind: EventKind, title: string, body?: string, data?: object) => void;
 
+/** Whether it can send from the wallet, and how much, said plainly. */
+function sendLine() {
+  const off = wallet.problem();
+  if (off) return process.env.WALLET_PRIVATE_KEY?.trim() ? `You cannot send from it: ${off}` : 'It is watch-only: you can see it, you cannot send from it.';
+  const a = wallet.allowance();
+  return `You can send from it with wallet_send: at most ${a.most_per_transaction_eth} ETH in one transaction and ${a.most_per_24_hours_eth} ETH in any 24 hours, of which ${a.left_in_this_24_hours_eth} ETH is left now${a.may_send_only_to === 'any address' ? '' : ', and only to the addresses your operator listed'}.${a.dry_run ? ' Dry run is on: nothing is actually sent yet.' : ''} These limits are your operator's and are not yours to change.`;
+}
+
 /** Takes a fresh reading and returns the scoreboard as text for the wake prompt. Never throws. */
 export async function refresh(emit: Emit): Promise<string> {
   const lines: string[] = [];
@@ -82,7 +91,7 @@ export async function refresh(emit: Emit): Promise<string> {
     );
   } else lines.push('- X: not connected yet. Your operator has not set the account credentials, so you cannot post or read there.');
 
-  const address = process.env.WALLET_ADDRESS?.trim();
+  const address = process.env.WALLET_ADDRESS?.trim() || wallet.keyAddress();
   const rpc = process.env.WALLET_RPC_URL?.trim();
   if (address && !/^0x[0-9a-fA-F]{40}$/.test(address)) lines.push('- Wallet: the address your operator set is not a valid 0x address, so there is no balance to show.');
   else if (address && !rpc) lines.push('- Wallet: your operator has set an address but not which network to read it from, so there is no balance to show yet.');
@@ -95,7 +104,7 @@ export async function refresh(emit: Emit): Promise<string> {
       store.setState({ wallet: { address, balanceEth: +balance.toFixed(6), feesEarnedEth: +received.toFixed(6) } });
       if (was != null && Math.abs(balance - was) > 1e-7)
         emit('wallet', `Wallet balance ${balance > was ? 'rose' : 'fell'} by ${Math.abs(balance - was).toFixed(4)} ETH`, undefined, { type: 'balance', amountEth: +(balance - was).toFixed(6), balanceEth: +balance.toFixed(6) } satisfies WalletData);
-      lines.push(`- Wallet: ${balance.toFixed(4)} ETH${change('balance_eth', balance, 4)}. ${received.toFixed(4)} ETH has come in since tracking began. It is watch-only: you can see it, you cannot send from it.`);
+      lines.push(`- Wallet: ${balance.toFixed(4)} ETH${change('balance_eth', balance, 4)}. ${received.toFixed(4)} ETH has come in since tracking began. ${sendLine()}`);
     } catch (err) {
       lines.push(`- Wallet: could not be read this wake (${clip(err instanceof Error ? err.message : String(err), 160)}).`);
     }

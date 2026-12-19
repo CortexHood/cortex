@@ -4,6 +4,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { EVENT_KINDS, type EventKind, type LiveMsg, type NewEvent } from '../shared/events';
 import { MODE } from './mode';
+import { keyAddress } from './wallet';
 import { store } from './store';
 import { startAgent } from './agent';
 
@@ -144,6 +145,6 @@ server.listen(PORT, () => {
   if (MODE === 'external') store.setState({ mode: 'live' });
   else startAgent();
   // Public addresses the operator sets as variables on the host. They appear on the page as soon as they are set.
-  const address = process.env.WALLET_ADDRESS?.trim();
+  const address = process.env.WALLET_ADDRESS?.trim() || keyAddress();
   store.setState({ ca: process.env.CONTRACT_ADDRESS?.trim() || undefined, ...(address ? { wallet: { ...store.getState().wallet, address } } : {}) });
 });
