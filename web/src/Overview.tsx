@@ -21,7 +21,8 @@ function useNow(ms: number) {
  * Its reason comes first, then its statement, then what it is working with. When the step ends, its own account
  * of the result appears under the statement and stays until the next step replaces it.
  */
-function Stage({ step, name, lost, sleeping, sleptAt, nextWakeAt, account, wake, stepNo }: {
+function Stage({ step, name, lost, sleeping, awake, sleptAt, nextWakeAt, account, wake, stepNo }: {
+  awake: boolean;
   wake: number;
   stepNo: number;
   step: OpEntry | undefined;
@@ -84,7 +85,7 @@ function Stage({ step, name, lost, sleeping, sleptAt, nextWakeAt, account, wake,
   return (
     <section className={`st ${live ? 'live' : 'settled'}`}>
       <div className="st-head">
-        <span className="st-tag">{live ? 'Now' : 'Just now'}</span>
+        <span className="st-tag">{live ? 'Now' : awake && now - step.endedAt! > 4000 ? 'Working out the next step' : 'Just now'}</span>
         <span className="st-meta">wake {String(wake).padStart(3, '0')} · step {String(stepNo).padStart(2, '0')}</span>
         <code>{m.action}</code>
         <span className="st-timer">{live ? <Tick>{(n) => secs(n - m.startedAt)}</Tick> : `took ${secs(step.endedAt! - m.startedAt)}`}</span>
@@ -100,6 +101,31 @@ function Stage({ step, name, lost, sleeping, sleptAt, nextWakeAt, account, wake,
   );
 }
 
+/** What it said it was doing, when the record carries it. */
+const sayingOf = (e: AgentEvent) => {
+  const said = (e.data as { input?: { saying?: unknown } } | undefined)?.input?.saying;
+  return typeof said === 'string' && said.trim() ? said : undefined;
+};
+
+/** A step read back from the record, for a page that opened after the step was over. */
+function fromRecord(e: AgentEvent): OpEntry {
+  const d = e.data as { name?: string; input?: unknown; output?: unknown; durationMs?: number } | undefined;
+  const tool = e.kind === 'tool' && d?.name;
+  return {
+    msg: {
+      id: `e${e.id}`,
+      kind: tool ? 'op' : 'text',
+      action: e.action ?? e.kind,
+      label: sayingOf(e) ?? e.title,
+      text: tool ? undefined : e.body ?? e.title,
+      detail: tool ? { type: 'tool', name: d!.name!, input: d!.input, output: d!.output } : undefined,
+      startedAt: e.ts - (d?.durationMs ?? 0),
+      done: true,
+    },
+    endedAt: e.ts,
+  };
+}
+
 type Row =
   | { t: number; key: string; kind: 'step'; op: OpEntry }
   | { t: number; key: string; kind: 'log'; e: AgentEvent }
@@ -110,6 +136,7 @@ type Row =
  * it was doing underneath. Nothing is grouped by type. Opening a line shows its reason and its full content.
  */
 function Timeline({ events, opLog, skipId, openLog }: { events: AgentEvent[]; opLog: OpEntry[]; skipId?: string; openLog: () => void }) {
+  const said = (e: AgentEvent) => sayingOf(e);
   const [open, setOpen] = useState<string | null>(null);
 
   const rows = useMemo<Row[]>(() => {
@@ -122,7 +149,7 @@ function Timeline({ events, opLog, skipId, openLog }: { events: AgentEvent[]; op
         if (/started/i.test(e.title)) out.push({ t: e.ts, key: `e${e.id}`, kind: 'woke', wake: e.cycle, slept: lastSleptAt ? e.ts - lastSleptAt : undefined });
         else if (/finished/i.test(e.title)) lastSleptAt = e.ts;
         else out.push({ t: e.ts, key: `e${e.id}`, kind: 'log', e });
-      } else if (!covered(e)) out.push({ t: e.ts, key: `e${e.id}`, kind: 'log', e });
+      } else if (!covered(e) && `e${e.id}` !== skipId) out.push({ t: e.ts, key: `e${e.id}`, kind: 'log', e });
     }
     for (const op of opLog) if (op.msg.id !== skipId) out.push({ t: op.msg.startedAt, key: `o${op.msg.id}`, kind: 'step', op });
     return out.sort((a, b) => b.t - a.t).slice(0, 80);
@@ -152,7 +179,7 @@ function Timeline({ events, opLog, skipId, openLog }: { events: AgentEvent[]; op
                   <button className="tl-row" onClick={() => setOpen(isOpen ? null : r.key)} aria-expanded={isOpen}>
                     <time>{clock(r.e.ts)}</time>
                     <i className="tl-node" />
-                    <span className="tl-main"><b>{r.e.title}</b>{line && <small>{line}</small>}</span>
+                    <span className="tl-main"><b>{said(r.e) ?? r.e.title}</b>{said(r.e) ? <small>{r.e.title}</small> : line && <small>{line}</small>}</span>
                   </button>
                   {isOpen && <div className="tl-more"><pre>{JSON.stringify(r.e, null, 2)}</pre></div>}
                 </div>
@@ -211,11 +238,16 @@ export function Overview({ events, pinned, state, stats, ops, opLog, lostSince, 
   const lost = lostSince != null;
   const sleeping = state?.status === 'sleeping';
   // On stage: the step in progress, or the one that just ended until the next begins.
-  const onStage = (ops.length ? opLog.find((o) => o.msg.id === ops[ops.length - 1].id) : undefined) ?? opLog.at(-1);
   const wakeEvents = state ? events.filter((e) => e.cycle === state.cycle) : [];
+  // A page opened mid-wake saw none of the earlier steps live, so the last recorded one stands in until the next begins.
+  const recorded = wakeEvents.filter((e) => e.kind !== 'system' && e.kind !== 'error');
+  const lastSeen = opLog.at(-1);
+  const lastRecorded = recorded[0];
+  const onStage = (ops.length ? opLog.find((o) => o.msg.id === ops[ops.length - 1].id) : undefined)
+    ?? (lastRecorded && (!lastSeen || lastRecorded.ts > (lastSeen.endedAt ?? Infinity) + 400) ? fromRecord(lastRecorded) : lastSeen);
   const wakeStart = wakeEvents.at(-1)?.ts;
   const finished = wakeEvents.find((e) => e.kind === 'system' && /finished/i.test(e.title));
-  const stepsThisWake = wakeStart ? opLog.filter((o) => o.msg.startedAt >= wakeStart).length : 0;
+  const stepsThisWake = Math.max(wakeStart ? opLog.filter((o) => o.msg.startedAt >= wakeStart).length : 0, recorded.length);
 
   // What it currently remembers: the latest version of each note it has written.
   const notes = useMemo(() => {
@@ -232,7 +264,7 @@ export function Overview({ events, pinned, state, stats, ops, opLog, lostSince, 
   return (
     <div className="ov">
       <div className="ov-main">
-        <Stage step={onStage} name={name} lost={lost} sleeping={sleeping} sleptAt={finished?.ts} nextWakeAt={state?.nextWakeAt} account={finished?.body?.split('\n')[0]} wake={state?.cycle ?? 0} stepNo={stepsThisWake} />
+        <Stage step={onStage} name={name} lost={lost} sleeping={sleeping} awake={!sleeping && !lost && state?.status !== 'idle'} sleptAt={finished?.ts} nextWakeAt={state?.nextWakeAt} account={finished?.body?.split('\n')[0]} wake={state?.cycle ?? 0} stepNo={stepsThisWake} />
         <Timeline events={events} opLog={opLog} skipId={showSleep || lost ? undefined : onStage?.msg.id} openLog={() => openLog('all')} />
       </div>
 
