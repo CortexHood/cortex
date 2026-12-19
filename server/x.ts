@@ -25,6 +25,8 @@ export const LIMITS = {
   unsolicitedRepliesPerDay: num('X_MAX_UNSOLICITED_REPLIES_PER_DAY', 20), // replies to people who did not address it
   repliesPerAuthorPerDay: num('X_MAX_REPLIES_PER_PERSON_PER_DAY', 3),
   readsPerDay: num('X_MAX_READS_PER_DAY', 120),
+  // Posts, quotes and replies together in a single wake (a thread counts once). 0 means no cap per wake.
+  sendsPerWake: num('X_MAX_SENDS_PER_WAKE', 2),
   // Everything it sends in 30 days, for X API plans that cap posts per month. 0 means no monthly cap.
   writesPerMonth: num('X_MAX_WRITES_PER_MONTH', 0),
   // 280 for a standard account. An account with X Premium can post much longer; raise this to match.
@@ -114,6 +116,7 @@ export function allowance() {
     sends_left_this_month: monthLeft,
     longest_post_allowed_in_characters: LIMITS.maxChars,
     posts_left: Math.max(0, LIMITS.postsPerDay - posts),
+    sends_left_this_wake: LIMITS.sendsPerWake > 0 && wakeStart ? Math.max(0, LIMITS.sendsPerWake - sentThisWake()) : undefined,
     next_post_allowed_in_minutes: mins(lastAt("'post','quote'") + LIMITS.postGapMin * 60_000 - Date.now()),
     replies_left: Math.max(0, LIMITS.repliesPerDay - replies),
     replies_to_people_who_did_not_address_you_left: Math.max(0, LIMITS.unsolicitedRepliesPerDay - unsolicited),
@@ -148,9 +151,16 @@ function remember(t: { id: string; handle: string; author?: string; text: string
 }
 
 /** Decides whether a write may go out. Returns the reason it may not, or null. */
+let wakeStart = 0;
+/** Called by the loop when a wake begins, so sends can be counted per wake. */
+export const beginWake = () => { wakeStart = Date.now(); };
+const sentThisWake = () => (wakeStart ? count("kind IN ('post','quote','reply') AND ts >= ?", wakeStart) : 0);
+
 function writeProblem(kind: 'post' | 'reply' | 'quote', text: unknown, target?: Seen): string | null {
   const bad = textProblem(text);
   if (bad) return bad;
+  if (LIMITS.sendsPerWake > 0 && sentThisWake() >= LIMITS.sendsPerWake)
+    return `You have already sent ${sentThisWake()} this wake, which is the most one wake may send. The rest of this wake is for building, studying and thinking. Keep the idea in a note and send it another wake if it is still good.`;
   const a = allowance();
   if (a.sends_left_this_month === 0) return `You have used all ${LIMITS.writesPerMonth} sends your X plan allows in 30 days.`;
   if (kind === 'reply') {

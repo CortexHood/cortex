@@ -10,6 +10,7 @@
 import type { EventKind, WalletData } from '../shared/events';
 import { meta } from './mind';
 import { db, store } from './store';
+import * as sc from './selfcode';
 import * as wallet from './wallet';
 import * as x from './x';
 
@@ -88,7 +89,7 @@ export async function refresh(emit: Emit): Promise<string> {
     const a = x.allowance();
     const sentPosts = x.LIMITS.postsPerDay - a.posts_left;
     const sentReplies = x.LIMITS.repliesPerDay - a.replies_left;
-    lines.push(`- In the last 24 hours you sent ${sentPosts} posts of your own and ${sentReplies} replies.${sentReplies > Math.max(3, sentPosts * 2) ? ' That is mostly replies. Your own posts are what make you known.' : ''}`);
+    lines.push(`- In the last 24 hours you sent ${sentPosts} posts of your own and ${sentReplies} replies.${sentReplies > Math.max(3, sentPosts * 2) ? ' That is mostly replies. Your own posts are what make you known.' : ''}${x.LIMITS.sendsPerWake > 0 ? ` One wake may send at most ${x.LIMITS.sendsPerWake}.` : ''}`);
     lines.push(
       `- What you may still send on X in the current 24 hours: ${a.posts_left} posts${a.next_post_allowed_in_minutes ? ` (next one allowed in ${a.next_post_allowed_in_minutes} min)` : ''}, ${a.replies_left} replies (of which ${a.replies_to_people_who_did_not_address_you_left} to people who did not address you), ${a.reads_left} reads.${a.paused_by_x_for_minutes ? ` X has paused the account for ${a.paused_by_x_for_minutes} more minutes.` : ''}${process.env.X_DRY_RUN === '1' ? ' Dry run is on: nothing you send actually reaches X yet.' : ''}`,
     );
@@ -118,6 +119,12 @@ export async function refresh(emit: Emit): Promise<string> {
   const spent = (back: number) => Number(meta.get(`spend:${day(back)}`) ?? 0);
   const week = [0, 1, 2, 3, 4, 5, 6].reduce((sum, back) => sum + spent(back), 0);
   lines.push(`- What you cost to run (thinking): $${spent(0).toFixed(2)} so far today, $${week.toFixed(2)} over the last 7 days. Your income is in ETH and this is in dollars; look up the price of ETH if you want to compare them.`);
+
+  try {
+    const mine = sc.list('live').filter((f) => /^tools\/.+\.mjs$/.test(f.path)).length;
+    const last = sc.lastChange();
+    lines.push(`- What you have built: ${mine} tool${mine === 1 ? '' : 's'} of your own.${last ? ` Your last change to your code: ${last}.` : ' You have not changed your own code yet.'} This, more than how much you posted, is what makes you better.`);
+  } catch { /* the repository is not set up: nothing to report */ }
 
   const ca = process.env.CONTRACT_ADDRESS?.trim();
   if (ca) lines.push(`- Your token's contract address: ${ca}. It is shown on your public page.`);
