@@ -24,6 +24,8 @@ const PRICE = { in: pIn / 1e6, out: pOut / 1e6, cacheRead: pRead / 1e6, cacheWri
 // Some providers that relay the Claude API do not support every feature. These switch the optional ones off.
 const USE_FALLBACKS = process.env.AGENT_FALLBACKS !== '0';
 const USE_WEB = process.env.AGENT_WEB !== '0';
+// How hard it thinks at each step: low, medium, high, xhigh or max. Unset leaves the model's own default. Thinking is paid for as output.
+const EFFORT = ['low', 'medium', 'high', 'xhigh', 'max'].includes(process.env.AGENT_EFFORT ?? '') ? process.env.AGENT_EFFORT : undefined;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -465,6 +467,7 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
 
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: prompt }];
   let cost = 0;
+  const used = { calls: 0, fresh: 0, cacheRead: 0, cacheWrite: 0, out: 0 }; // where the money went, in tokens
   let sleepSeconds: number | undefined;
   let account: string | undefined; // its own summary of the wake, given when it goes to sleep
   let retries = 0;
@@ -485,6 +488,7 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
       max_tokens: 16000,
       system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }], // tools and instructions are read from cache after the first step
       thinking: { type: 'adaptive', display: 'summarized' }, // summarized so its reasoning can be shown
+      ...(EFFORT ? { output_config: { effort: EFFORT as 'low' } } : {}),
       ...(USE_FALLBACKS ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}), // if a safety classifier declines a request, a fallback model answers instead of the wake dying
       tools: [...offered.map((t) => ({ ...t.spec, eager_input_streaming: true })), ...ownSpecs.map((t) => ({ ...t, eager_input_streaming: true })), ...(USE_WEB ? SERVER_TOOLS : [])],
       messages: cached(messages),
@@ -556,6 +560,11 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
       continue;
     }
     cost += addSpend(message.usage);
+    used.calls++;
+    used.fresh += message.usage.input_tokens;
+    used.cacheRead += message.usage.cache_read_input_tokens ?? 0;
+    used.cacheWrite += message.usage.cache_creation_input_tokens ?? 0;
+    used.out += message.usage.output_tokens;
 
     if (message.stop_reason === 'refusal') {
       emit('error', 'The model declined to continue', (message as any).stop_details?.explanation ?? undefined, { stop_details: (message as any).stop_details });
@@ -634,7 +643,11 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
 
   const nap = sleepSeconds ?? 300;
   if (started) diary.add(cycle, account ?? 'I ended this wake without writing down what I did.');
-  emit('system', `Wake ${cycle} finished`, `${account ? `${account}\n\n` : ''}${sleepSeconds == null ? 'It stopped without choosing a wake time, so the default applies. ' : ''}Sleeping ${nap} seconds. This wake cost ${usd(cost)}; ${usd(spentToday())} of ${usd(DAILY_USD)} spent today.`, { costUsd: +cost.toFixed(4), sleepSeconds: nap });
+  emit('system', `Wake ${cycle} finished`, `${account ? `${account}\n\n` : ''}${sleepSeconds == null ? 'It stopped without choosing a wake time, so the default applies. ' : ''}Sleeping ${nap} seconds. This wake cost ${usd(cost)}; ${usd(spentToday())} of ${usd(DAILY_USD)} spent today.`, {
+    costUsd: +cost.toFixed(4), sleepSeconds: nap, model: MODEL, effort: EFFORT ?? 'default',
+    tokens: { modelCalls: used.calls, inputFullPrice: used.fresh, inputFromCache: used.cacheRead, inputWrittenToCache: used.cacheWrite, output: used.out },
+    costByPart: { inputFullPrice: +(used.fresh * PRICE.in).toFixed(4), inputFromCache: +(used.cacheRead * PRICE.cacheRead).toFixed(4), inputWrittenToCache: +(used.cacheWrite * PRICE.cacheWrite).toFixed(4), output: +(used.out * PRICE.out).toFixed(4) },
+  });
   return nap;
 }
 
