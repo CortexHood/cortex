@@ -17,8 +17,9 @@ const MIN_SLEEP_S = Number(process.env.AGENT_MIN_SLEEP_SEC ?? 60);
 const MAX_SLEEP_S = 6 * 3600;
 const MAX_TURNS = Number(process.env.AGENT_MAX_TURNS ?? 80); // model turns per wake, so one wake cannot run forever
 // USD per million tokens at Anthropic's list prices. Used only to estimate spend for the daily cap; a reseller may charge differently.
-const PRICES: Record<string, [number, number, number]> = { 'claude-opus-5-5': [4, 20, 0.2], 'claude-sonnet-5-5': [2, 10, 0.1], 'claude-fable-5-2': [8, 40, 0.2], 'claude-haiku-5-5': [0.1, 0.5, 0.01] };
-const [pIn, pOut, pRead] = PRICES[MODEL] ?? PRICES['claude-opus-5-5'];
+const PRICES: Record<string, [number, number, number]> = { 'claude-opus-5-5': [4, 20, 0.2], 'claude-sonnet-5-5': [2, 10, 0.1], 'claude-fable-5-2': [8, 40, 0.2], 'claude-fable-5-1': [10, 50, 1], 'claude-fable-5': [10, 50, 1], 'claude-haiku-5-5': [0.1, 0.5, 0.01] };
+// A model that is not listed is counted at the highest price here, so the daily budget can stop early but never late.
+const [pIn, pOut, pRead] = PRICES[MODEL] ?? PRICES['claude-fable-5'];
 const PRICE = { in: pIn / 1e6, out: pOut / 1e6, cacheRead: pRead / 1e6, cacheWrite: (pIn * 1.25) / 1e6 };
 // Some providers that relay the Claude API do not support every feature. These switch the optional ones off.
 const USE_FALLBACKS = process.env.AGENT_FALLBACKS !== '0';
