@@ -1,0 +1,283 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { AgentEvent, LiveMsg, MemoryData, StateSnapshot, Stats, WalletData } from '../../shared/events';
+import { serverNow, Tick } from './clock';
+import { summary } from './Console';
+import { Detail } from './Focus';
+import { ago, clock, secs, short, eth } from './fmt';
+import { merge, type OpEntry, type Span } from './useFeed';
+
+/** A clock that re-renders its caller, for things that move smoothly (the sleep ring). */
+function useNow(ms: number) {
+  const [now, setNow] = useState(serverNow());
+  useEffect(() => {
+    const t = setInterval(() => setNow(serverNow()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+/**
+ * The stage: the one thing the agent is doing right now, in its own words, as large as the page allows.
+ * Its reason comes first, then its statement, then what it is working with. When the step ends, its own account
+ * of the result appears under the statement and stays until the next step replaces it.
+ */
+function Stage({ step, name, lost, sleeping, sleptAt, nextWakeAt, account, wake, stepNo }: {
+  wake: number;
+  stepNo: number;
+  step: OpEntry | undefined;
+  name: string;
+  lost: boolean;
+  sleeping: boolean;
+  sleptAt?: number;
+  nextWakeAt?: number | null;
+  account?: string;
+}) {
+  const now = useNow(100);
+
+  if (lost)
+    return (
+      <section className="st lost">
+        <div className="st-head"><span className="st-tag">Unknown</span></div>
+        <div className="st-body">
+          <h2 className="st-say">The signal is lost.</h2>
+          <p className="st-why">What {name} is doing right now cannot be shown. The timeline below is the last known record.</p>
+        </div>
+      </section>
+    );
+
+  if (sleeping && (!step || step.endedAt != null)) {
+    const total = nextWakeAt && sleptAt ? nextWakeAt - sleptAt : 0;
+    const left = nextWakeAt ? Math.max(0, nextWakeAt - now) : 0;
+    const done = total ? Math.min(1, Math.max(0, 1 - left / total)) : 0;
+    const R = 44;
+    const C = 2 * Math.PI * R;
+    return (
+      <section className="st asleep">
+        <div className="st-head"><span className="st-tag">Asleep</span><span className="st-meta">after wake {String(wake).padStart(3, '0')}</span></div>
+        <div className="st-sleep" key="sleep">
+          <svg width="112" height="112" viewBox="0 0 112 112" aria-hidden="true">
+            <circle cx="56" cy="56" r={R} className="ring-bg" />
+            <circle cx="56" cy="56" r={R} className="ring-fg" strokeDasharray={C} strokeDashoffset={C * (1 - done)} transform="rotate(-90 56 56)" />
+            <text x="56" y="56" className="ring-n">{Math.ceil(left / 1000)}</text>
+            <text x="56" y="74" className="ring-u">sec</text>
+          </svg>
+          <div>
+            <h2 className="st-say">I am asleep.</h2>
+            <p className="st-why">{nextWakeAt ? `I chose to wake again in ${secs(left)}.` : 'Waiting for the next wake.'}</p>
+            {account && <p className="st-did">{account}</p>}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (!step)
+    return (
+      <section className="st idle">
+        <div className="st-head"><span className="st-tag">Waiting</span></div>
+        <div className="st-body"><h2 className="st-say">Nothing yet.</h2><p className="st-why">The first thing {name} does will appear here.</p></div>
+      </section>
+    );
+
+  const live = step.endedAt == null;
+  const m: LiveMsg = step.msg;
+  return (
+    <section className={`st ${live ? 'live' : 'settled'}`}>
+      <div className="st-head">
+        <span className="st-tag">{live ? 'Now' : 'Just now'}</span>
+        <span className="st-meta">wake {String(wake).padStart(3, '0')} · step {String(stepNo).padStart(2, '0')}</span>
+        <code>{m.action}</code>
+        <span className="st-timer">{live ? <Tick>{(n) => secs(n - m.startedAt)}</Tick> : `took ${secs(step.endedAt! - m.startedAt)}`}</span>
+      </div>
+      <div className="st-body" key={m.id}>
+        {m.why && <p className="st-why">{m.why}</p>}
+        <h2 className="st-say">{m.label}</h2>
+        {m.did && <p className="st-did" key="did">{m.did}</p>}
+      </div>
+      <div className="st-sweep">{live && <i />}</div>
+      <div className="st-detail" key={`d${m.id}`}><Detail msg={m} live={live} /></div>
+    </section>
+  );
+}
+
+type Row =
+  | { t: number; key: string; kind: 'step'; op: OpEntry }
+  | { t: number; key: string; kind: 'log'; e: AgentEvent }
+  | { t: number; key: string; kind: 'woke'; wake: number; slept?: number };
+
+/**
+ * Everything before now, newest first, as one line each: what the agent says came of the step, with what it said
+ * it was doing underneath. Nothing is grouped by type. Opening a line shows its reason and its full content.
+ */
+function Timeline({ events, opLog, skipId, openLog }: { events: AgentEvent[]; opLog: OpEntry[]; skipId?: string; openLog: () => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+
+  const rows = useMemo<Row[]>(() => {
+    // A step watched live already shows what it logged, so those log entries are not repeated beside it.
+    const covered = (e: AgentEvent) => e.kind !== 'error' && e.kind !== 'wallet' && opLog.some((o) => e.ts >= o.msg.startedAt - 100 && e.ts <= (o.endedAt ?? Infinity) + 400);
+    const out: Row[] = [];
+    let lastSleptAt: number | undefined;
+    for (const e of [...events.slice(0, 300)].reverse()) {
+      if (e.kind === 'system') {
+        if (/started/i.test(e.title)) out.push({ t: e.ts, key: `e${e.id}`, kind: 'woke', wake: e.cycle, slept: lastSleptAt ? e.ts - lastSleptAt : undefined });
+        else if (/finished/i.test(e.title)) lastSleptAt = e.ts;
+        else out.push({ t: e.ts, key: `e${e.id}`, kind: 'log', e });
+      } else if (!covered(e)) out.push({ t: e.ts, key: `e${e.id}`, kind: 'log', e });
+    }
+    for (const op of opLog) if (op.msg.id !== skipId) out.push({ t: op.msg.startedAt, key: `o${op.msg.id}`, kind: 'step', op });
+    return out.sort((a, b) => b.t - a.t).slice(0, 80);
+  }, [events, opLog, skipId]);
+
+  return (
+    <section className="tl">
+      <header>
+        <h2>Before that</h2>
+        <span className="sub">Newest first. Each line is one single action, in its own words.</span>
+        <button className="more-link" onClick={openLog}>Full log</button>
+      </header>
+      <ol>
+        {rows.map((r) => {
+          if (r.kind === 'woke')
+            return (
+              <li key={r.key} className="tl-gap">
+                <div className="tl-in"><span>{r.slept ? `Slept ${secs(r.slept)}, then woke up` : 'Woke up'} · wake {r.wake}</span></div>
+              </li>
+            );
+          const isOpen = open === r.key;
+          if (r.kind === 'log') {
+            const line = summary(r.e);
+            return (
+              <li key={r.key} className={`tl-item log ${r.e.kind === 'error' ? 'err' : ''} ${isOpen ? 'open' : ''}`}>
+                <div className="tl-in">
+                  <button className="tl-row" onClick={() => setOpen(isOpen ? null : r.key)} aria-expanded={isOpen}>
+                    <time>{clock(r.e.ts)}</time>
+                    <i className="tl-node" />
+                    <span className="tl-main"><b>{r.e.title}</b>{line && <small>{line}</small>}</span>
+                  </button>
+                  {isOpen && <div className="tl-more"><pre>{JSON.stringify(r.e, null, 2)}</pre></div>}
+                </div>
+              </li>
+            );
+          }
+          const m = r.op.msg;
+          const live = r.op.endedAt == null;
+          return (
+            <li key={r.key} className={`tl-item ${isOpen ? 'open' : ''} ${live ? 'running' : ''}`}>
+              <div className="tl-in">
+                <button className="tl-row" onClick={() => setOpen(isOpen ? null : r.key)} aria-expanded={isOpen}>
+                  <time>{clock(m.startedAt)}</time>
+                  <i className="tl-node" />
+                  <span className="tl-main">
+                    <b>{m.did ?? m.label}</b>
+                    {m.did && <small>{m.label}</small>}
+                  </span>
+                  <em>{live ? '…' : secs(r.op.endedAt! - m.startedAt)}</em>
+                </button>
+                {isOpen && (
+                  <div className="tl-more">
+                    {m.why && <p className="st-why">{m.why}</p>}
+                    <Detail msg={m} live={false} />
+                    <code className="tl-act">{m.action}</code>
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
+        {!rows.length && <li className="empty">Nothing has happened yet.</li>}
+      </ol>
+    </section>
+  );
+}
+
+/**
+ * The overview. One stage for the present, one timeline for the past, and a quiet rail of facts about the agent
+ * as a whole. There are no categories of activity anywhere on it.
+ */
+export function Overview({ events, pinned, state, stats, ops, opLog, lostSince, now, openLog }: {
+  events: AgentEvent[];
+  pinned: AgentEvent[];
+  state: StateSnapshot | null;
+  stats: Stats | null;
+  ops: LiveMsg[];
+  spans: Span[];
+  opLog: OpEntry[];
+  lostSince: number | null;
+  now: number;
+  openLog: (view: string) => void;
+}) {
+  const all = useMemo(() => merge(pinned, events), [pinned, events]);
+  const name = state?.name ?? 'CORTEX';
+  const lost = lostSince != null;
+  const sleeping = state?.status === 'sleeping';
+  // On stage: the step in progress, or the one that just ended until the next begins.
+  const onStage = (ops.length ? opLog.find((o) => o.msg.id === ops[ops.length - 1].id) : undefined) ?? opLog.at(-1);
+  const wakeEvents = state ? events.filter((e) => e.cycle === state.cycle) : [];
+  const wakeStart = wakeEvents.at(-1)?.ts;
+  const finished = wakeEvents.find((e) => e.kind === 'system' && /finished/i.test(e.title));
+  const stepsThisWake = wakeStart ? opLog.filter((o) => o.msg.startedAt >= wakeStart).length : 0;
+
+  // What it currently remembers: the latest version of each note it has written.
+  const notes = useMemo(() => {
+    const seen = new Set<string>();
+    return (all.filter((e) => e.kind === 'memory') as unknown as AgentEvent<MemoryData>[]).filter((e) => {
+      const k = e.data?.key;
+      if (!k || e.data?.op === 'recall' || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }, [all]);
+  const showSleep = sleeping && !lost && (!onStage || onStage.endedAt != null);
+
+  return (
+    <div className="ov">
+      <div className="ov-main">
+        <Stage step={onStage} name={name} lost={lost} sleeping={sleeping} sleptAt={finished?.ts} nextWakeAt={state?.nextWakeAt} account={finished?.body?.split('\n')[0]} wake={state?.cycle ?? 0} stepNo={stepsThisWake} />
+        <Timeline events={events} opLog={opLog} skipId={showSleep || lost ? undefined : onStage?.msg.id} openLog={() => openLog('all')} />
+      </div>
+
+      <aside className="side">
+        <section className="tile t-state">
+          <header><h3>State</h3><span>wake {String(state?.cycle ?? 0).padStart(3, '0')}</span></header>
+          <div className={`big-state ${lost ? 'off' : sleeping ? 'sleep' : 'awake'}`}>
+            <i />{lost ? 'Unknown' : sleeping ? 'Asleep' : state?.status === 'idle' ? 'Not running' : 'Awake'}
+          </div>
+          <p className="t-line">
+            {lost ? 'No signal from the agent.' : sleeping
+              ? <>Wakes again in <b>{state?.nextWakeAt ? <Tick>{(n) => secs(Math.max(0, state.nextWakeAt! - n))}</Tick> : '—'}</b></>
+              : <span className="cap-first">{state?.activity ?? 'starting'}</span>}
+          </p>
+          <div className="trio">
+            <div><b>{lost ? '—' : sleeping ? '—' : wakeStart ? <Tick>{(n) => secs(n - wakeStart)}</Tick> : '—'}</b><span>awake for</span></div>
+            <div><b>{stepsThisWake}</b><span>{stepsThisWake === 1 ? 'step' : 'steps'} this wake</span></div>
+            <div><b>{state?.spend ? `$${state.spend.todayUsd.toFixed(2)}` : (state?.cycle ?? 0)}</b><span>{state?.spend ? 'spent today' : 'wakes so far'}</span></div>
+          </div>
+        </section>
+
+        <section className="tile t-wallet">
+          <header><h3>Wallet</h3><span>{state?.wallet.address ? short(state.wallet.address) : 'not connected'}</span></header>
+          <div className="num flash" key={state?.wallet.balanceEth}>{eth(state?.wallet.balanceEth ?? 0)}<small>ETH</small></div>
+        </section>
+
+        <section className="tile t-mem">
+          <header><h3>Memory</h3><span>{notes.length} {notes.length === 1 ? 'note' : 'notes'}</span></header>
+          {notes[0] ? (
+            <>
+              <blockquote key={notes[0].id}>
+                <p>{notes[0].data!.content}</p>
+                <footer><code>{notes[0].data!.key}</code><time>written {ago(notes[0].ts, now)}</time></footer>
+              </blockquote>
+              <ul>
+                {notes.slice(1, 5).map((e) => (
+                  <li key={e.id}><code>{e.data!.key}</code><span>{e.data!.content}</span><time>{ago(e.ts, now)}</time></li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="t-sub">It has not written anything down yet.</p>
+          )}
+        </section>
+      </aside>
+    </div>
+  );
+}
