@@ -26,9 +26,10 @@ const PRICE = { in: pIn / 1e6, out: pOut / 1e6, cacheRead: pRead / 1e6, cacheWri
 // Some providers that relay the Claude API do not support every feature. These switch the optional ones off.
 const USE_FALLBACKS = process.env.AGENT_FALLBACKS !== '0';
 const USE_WEB = process.env.AGENT_WEB !== '0';
-// How unhurried it is: after each step it rests long enough that the wake takes this many times longer than the
-// work alone. 1 is no rest. A rest never exceeds 4 minutes, so what it already read stays in the provider's cache.
-const PACE = Math.max(1, Number(process.env.AGENT_PACE ?? 5) || 5);
+// How unhurried it is: every single step stays on the page at least this many seconds before the next one starts,
+// so a burst of ten actions is seen as ten actions. 0 is no holding. Within one round the holds never add up to
+// more than 4 minutes, so what it already read stays in the provider's cache.
+const STEP_MS = Math.max(0, Number(process.env.AGENT_STEP_SEC ?? 8) || 0) * 1000;
 // How hard it thinks at each step: low, medium, high, xhigh or max. Unset leaves the model's own default. Thinking is paid for as output.
 const EFFORT = ['low', 'medium', 'high', 'xhigh', 'max'].includes(process.env.AGENT_EFFORT ?? '') ? process.env.AGENT_EFFORT : undefined;
 
@@ -488,7 +489,14 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
       account ??= `I ran out of today's thinking budget partway through and was stopped. Before that: ${steps.join('; ') || 'nothing yet'}.`;
       break;
     }
-    const stepStart = Date.now();
+    let held = 0;
+    const hold = async (since: number) => {
+      const wait = Math.min(STEP_MS - (Date.now() - since), 240_000 - held);
+      if (wait > 0) { held += wait; await sleep(wait); }
+    };
+    // From the moment it is asked until its first word comes back, it is thinking, and the page says so.
+    setStatus('thinking', 'thinking');
+    let waiting: Op | undefined = liveOp('I am thinking', 'thinking', 'text');
     const stream = client.beta.messages.stream({
       model: MODEL,
       max_tokens: 16000,
@@ -501,15 +509,18 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
     });
 
     // Everything the model produces is mirrored to the dashboard as it arrives, block by block.
-    const ops = new Map<number, { op: Op; type: string; name?: string; text: string; json: string }>();
+    const ops = new Map<number, { op: Op; type: string; name?: string; text: string; json: string; shown?: number }>();
     const toolOps = new Map<string, Op>(); // tool_use id -> its op, kept open until the result is in
+    try {
     for await (const ev of stream) {
       markStarted();
       if (ev.type === 'content_block_start') {
         const b = ev.content_block as any;
+        if (b.type !== 'thinking') { waiting?.end(); waiting = undefined; }
         if (b.type === 'thinking') {
           setStatus('thinking', 'thinking');
-          ops.set(ev.index, { op: liveOp('I am thinking', 'thinking', 'text'), type: b.type, text: '', json: '' });
+          ops.set(ev.index, { op: waiting ?? liveOp('I am thinking', 'thinking', 'text'), type: b.type, text: '', json: '' });
+          waiting = undefined;
         } else if (b.type === 'text') {
           setStatus('thinking', 'writing down what it concluded');
           ops.set(ev.index, { op: liveOp('I am writing down what I concluded', 'writing', 'text'), type: b.type, text: '', json: '' });
@@ -535,6 +546,7 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
         const o = ops.get(ev.index);
         const d = ev.delta as any;
         if (!o) continue;
+        o.shown ??= Date.now();
         if (d.type === 'thinking_delta') o.op.set({ text: (o.text += d.thinking) });
         else if (d.type === 'text_delta') o.op.set({ text: (o.text += d.text) });
         else if (d.type === 'input_json_delta') {
@@ -549,10 +561,12 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
         if (o.type === 'thinking' || o.type === 'text') {
           if (o.text.trim()) emit('thought', firstLine(o.text), o.text, { source: o.type === 'thinking' ? 'reasoning' : 'written', durationMs: o.op.took() }, o.type === 'thinking' ? 'thinking' : 'writing');
           if (o.text.trim()) lastSaid = firstLine(o.text, 220);
+          if (o.text.trim()) await hold(o.shown ?? Date.now()); // long enough to be read
           o.op.end();
         }
       }
     }
+    } finally { waiting?.end(); }
 
     let message: Anthropic.Beta.BetaMessage;
     try {
@@ -594,7 +608,7 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
       const tool = byName.get(call.name);
       const op = toolOps.get(call.id) ?? liveOp(`I am using ${call.name}`, call.name, 'op');
       const said = (call.input as any)?.saying;
-      op.set({ detail: { type: 'tool', name: call.name, input: call.input }, ...(str(said) ? { label: said } : {}) });
+      op.set({ detail: { type: 'tool', name: call.name, input: call.input }, ...(str(said) ? { label: said } : {}) }); // also brings this call to the front of the page
       const t0 = Date.now();
       let output: unknown;
       let ok = true;
@@ -620,11 +634,13 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
       }
       op.set({ detail: { type: 'tool', name: call.name, input: call.input, output } });
       if (!logged || !ok) emit(ok ? 'tool' : 'error', ok ? call.name : `${call.name} failed`, undefined, { name: call.name, input: call.input, output, durationMs: Date.now() - t0, ok } satisfies ToolData, call.name);
+      await hold(t0);
       op.end();
       // What came back is a step of its own, not folded into the call.
       const back = liveOp(`I am reading what ${call.name} returned`, call.name, 'op');
       back.set({ detail: { type: 'tool', name: call.name, input: call.input, output } });
       await sleep(120); // let it reach the page before the step closes
+      await hold(Date.now() - 120);
       const brief = JSON.stringify(output) ?? '';
       back.end(`${ok ? 'It returned' : 'It failed with'} ${brief.length > 140 ? `${brief.slice(0, 139)}…` : brief}`);
       results.push({ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify(output), is_error: !ok });
@@ -638,12 +654,6 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
       content.push({ type: 'text', text: nearBudget ? `Note from the loop that runs you: ${usd(spentToday())} of today's ${usd(DAILY_USD)} thinking budget is spent. Finish what you are doing and call sleep now, or you will be cut off.` : 'Note from the loop that runs you: this wake is almost at its step limit. Finish what you are doing and call sleep now, or you will be cut off.' });
     }
     messages.push({ role: 'user', content });
-    // Take its time: rest between steps instead of racing through the wake.
-    if (PACE > 1 && sleepSeconds == null) {
-      const rest = Math.min(240_000, Math.round((Date.now() - stepStart) * (PACE - 1)));
-      store.setState({ status: 'thinking', activity: 'taking its time before the next step', cycle });
-      await sleep(rest);
-    }
   }
   } catch (err) {
     // A wake that dies still happened. It goes in the diary so there is no hole in its life story.

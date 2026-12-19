@@ -126,6 +126,35 @@ function fromRecord(e: AgentEvent): OpEntry {
   };
 }
 
+const TRACE_MS = 120_000;
+
+/**
+ * The last two minutes as a moving strip. Every step is a block as wide as the time it took, sliding left as time
+ * passes; the step in progress is the lit block growing at the right edge. Thinking sits low, actions stand tall.
+ */
+function Trace({ spans, ops, quiet }: { spans: Span[]; ops: LiveMsg[]; quiet: boolean }) {
+  const now = useNow(200);
+  const from = now - TRACE_MS;
+  const low = (action: string) => action === 'thinking' || action === 'writing';
+  const blocks = [
+    ...spans.filter((sp) => sp.end > from).map((sp) => ({ id: sp.id, start: sp.start, end: sp.end, action: sp.action, label: sp.did ?? sp.label, live: false })),
+    ...ops.map((o) => ({ id: o.id, start: o.startedAt, end: now, action: o.action, label: o.label, live: true })),
+  ];
+  const current = ops.at(-1);
+  return (
+    <div className={`trace ${quiet ? 'quiet' : ''}`} role="img" aria-label={current ? `In progress for ${secs(now - current.startedAt)}: ${current.label}` : 'Nothing in progress'}>
+      <div className="trace-strip">
+        {blocks.map((b) => {
+          const left = Math.max(0, (b.start - from) / TRACE_MS);
+          const right = Math.min(1, (b.end - from) / TRACE_MS);
+          return <i key={b.id} className={`${b.live ? 'live' : ''} ${low(b.action) ? 'low' : ''}`} title={`${b.label} (${secs(b.end - b.start)})`} style={{ left: `${left * 100}%`, width: `max(2px, ${(right - left) * 100}%)` }} />;
+        })}
+      </div>
+      <div className="trace-ax"><span>2 min ago</span><span>{current ? `${current.action} · ${secs(now - current.startedAt)}` : quiet ? 'quiet' : 'between steps'}</span><span>now</span></div>
+    </div>
+  );
+}
+
 type Row =
   | { t: number; key: string; kind: 'step'; op: OpEntry }
   | { t: number; key: string; kind: 'log'; e: AgentEvent }
@@ -178,8 +207,7 @@ function Timeline({ events, opLog, skipId, openLog }: { events: AgentEvent[]; op
                 <div className="tl-in">
                   <button className="tl-row" onClick={() => setOpen(isOpen ? null : r.key)} aria-expanded={isOpen}>
                     <time>{clock(r.e.ts)}</time>
-                    <i className="tl-node" />
-                    <span className="tl-main"><b>{said(r.e) ?? r.e.title}</b>{said(r.e) ? <small>{r.e.title}</small> : line && <small>{line}</small>}</span>
+                      <span className="tl-main"><b>{said(r.e) ?? r.e.title}</b>{said(r.e) ? <small>{r.e.title}</small> : line && <small>{line}</small>}</span>
                   </button>
                   {isOpen && <div className="tl-more"><pre>{JSON.stringify(r.e, null, 2)}</pre></div>}
                 </div>
@@ -193,7 +221,6 @@ function Timeline({ events, opLog, skipId, openLog }: { events: AgentEvent[]; op
               <div className="tl-in">
                 <button className="tl-row" onClick={() => setOpen(isOpen ? null : r.key)} aria-expanded={isOpen}>
                   <time>{clock(m.startedAt)}</time>
-                  <i className="tl-node" />
                   <span className="tl-main">
                     <b>{m.did ?? m.label}</b>
                     {m.did && <small>{m.label}</small>}
@@ -221,7 +248,7 @@ function Timeline({ events, opLog, skipId, openLog }: { events: AgentEvent[]; op
  * The overview. One stage for the present, one timeline for the past, and a quiet rail of facts about the agent
  * as a whole. There are no categories of activity anywhere on it.
  */
-export function Overview({ events, pinned, state, stats, ops, opLog, lostSince, now, openLog }: {
+export function Overview({ events, pinned, state, stats, ops, spans, opLog, lostSince, now, openLog }: {
   events: AgentEvent[];
   pinned: AgentEvent[];
   state: StateSnapshot | null;
@@ -272,13 +299,14 @@ export function Overview({ events, pinned, state, stats, ops, opLog, lostSince, 
         <section className="tile t-state">
           <header><h3>State</h3><span>wake {String(state?.cycle ?? 0).padStart(3, '0')}</span></header>
           <div className={`big-state ${lost ? 'off' : sleeping ? 'sleep' : 'awake'}`}>
-            <i />{lost ? 'Unknown' : sleeping ? 'Asleep' : state?.status === 'idle' ? 'Not running' : 'Awake'}
+            {lost ? 'Unknown' : sleeping ? 'Asleep' : state?.status === 'idle' ? 'Not running' : 'Awake'}
           </div>
           <p className="t-line">
             {lost ? 'No signal from the agent.' : sleeping
               ? <>Wakes again in <b>{state?.nextWakeAt ? <Tick>{(n) => secs(Math.max(0, state.nextWakeAt! - n))}</Tick> : '—'}</b></>
               : <span className="cap-first">{state?.activity ?? 'starting'}</span>}
           </p>
+          <Trace spans={spans} ops={ops} quiet={lost || sleeping} />
           <div className="trio">
             <div><b>{lost ? '—' : sleeping ? '—' : wakeStart ? <Tick>{(n) => secs(n - wakeStart)}</Tick> : '—'}</b><span>awake for</span></div>
             <div><b>{stepsThisWake}</b><span>{stepsThisWake === 1 ? 'step' : 'steps'} this wake</span></div>
