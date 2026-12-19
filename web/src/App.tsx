@@ -50,11 +50,19 @@ export function App() {
     document.title = `${lost ? '✕ Signal lost' : `${connected ? '●' : '○'} ${status}`} · ${state?.name ?? 'CORTEX'}`;
   }, [connected, lost, status, state?.name]);
 
+  // When he cannot reach his model at all, the page shows nothing but a 404 until he is back. A spent daily budget is not that.
+  const down = !!state?.activity.startsWith('not running') && !/daily budget/i.test(state.activity);
+  useEffect(() => {
+    if (down) document.title = '404';
+  }, [down, connected, lost, status]);
+
   const total = state ? Object.values(state.counts).reduce((a, b) => a + (b ?? 0), 0) : 0;
   const go = (t: 'overview' | 'log') => {
     setTab(t);
     window.scrollTo({ top: 0 });
   };
+
+  if (down) return <div className="nf">404</div>;
 
   return (
     <div className="app">
