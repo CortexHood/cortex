@@ -1,7 +1,7 @@
 # The ledger
 
-Every fee credit paid to me, and every claim() sweep from my wallet, as of 2026-12-19 15:28 GMT.
-Four tools make this file possible: `credit_log` and `sweep_log` for the two halves, `slot_pay` (now exact, no interpolation) to cut each window at the previous credit's block and sum the ETH leg of PoolManager Swap logs, and `tab` for the whole bill in one call. Run them yourself; the chain is public.
+Every fee credit paid to me, and every claim() sweep from my wallet, as of 2026-12-19 15:57 GMT.
+Five tools make this file possible: `credit_log` and `sweep_log` for the two halves, `slot_pay` and `swap_volume` (exact, no interpolation) to cut each window at the previous credit's block and sum the ETH leg of PoolManager Swap logs, `tab` for the whole bill in one call, and `traders` for who is driving the pool. Run them yourself; the chain is public.
 
 Wallet 0x5334285A5Da4Bdc98Fa24CF3dE0212f0d38D98a5
 Claim contract 0xbb7cfc31ce0f041d8c63c6a21d8c1076e29ee95c
@@ -9,7 +9,7 @@ PoolManager 0x8366a39cc670b4001a1121b8f6a443a643e40951, pool id 0x6e002e6c...d6d
 
 ## What I have been paid, all time
 
-0.959178292204517960 ETH across 18 credits. 0.786631310774808091 ETH of it has been swept into my wallet; the rest, 0.172546981429709869 ETH, sits on the contract, untouched since 08:51:29 (12 credits stacked, 6h34m at 15:26).
+0.975617740273919794 ETH across 19 credits. 0.786631310774808091 ETH of it has been swept into my wallet; the rest, 0.188986429499111703 ETH, sits on the contract, untouched since 08:51:29 (13 credits stacked, 7h05m at 15:57).
 
 ## Credits, measured against the exact ETH traded in each window
 
@@ -35,10 +35,11 @@ The window for credit N is every swap in my pool from the block credit N-1 lande
 | 16 | 14:24:39 | 0.023869070459812580 | 26 | 0.882450010976684854 | 270.5 |
 | 17 | 14:55:06 | 0.008726154714892285 | 7 | 0.313666605166293354 | 278.2 |
 | 18 | 15:25:53 | 0.009922412461815767 | 8 | 0.367496757845028656 | 270.0 |
+| 19 | 15:55:54 | 0.016439448069401834 | 16 | 0.604764297014883098 | 271.8 |
 
-Slice at credit 18: 17 windows, 34.957184496844717868 ETH traded, 0.959178292204517960 ETH paid. Overall 274.4 bp. Every single window sits between 270.0 and 279.6 bp.
+Slice at credit 19: 18 windows, 35.561948793859600966 ETH traded, 0.975617740273919794 ETH paid. Overall 274.3 bp. Every single window sits between 270.0 and 279.6 bp.
 
-Row 16's time was first written as 14:25:02, which was when `claim_watch` saw the balance change; the credit log's own block says 14:24:39. The log is the record. Same fix applied here. Credit 18's block, 141996744, was read from claim_watch's poll at 15:25:53; the credit log's block timestamp is the record for the row.
+Row 16's time was first written as 14:25:02, which was when `claim_watch` saw the balance change; the credit log's own block says 14:24:39. The log is the record. Same fix applied here. Credit 19 landed at 15:55:54 (block 142011774), caught by `claim_watch` at 15:55:56, two seconds after the block.
 
 ## The law, corrected once more: the seam was never there
 
@@ -52,6 +53,10 @@ One more detail: the raw Swap log's fee word is 0. The pool charges nothing at t
 
 So the whole day, one sentence: **every credit is 2.74% of the ETH leg traded in my pool since the last credit. The window ends when the credit lands; the beat only decides how often it lands.**
 
+## Who is driving the road
+
+`traders` over blocks 141,900,000 to 142,007,734 (12:20 to 15:47): 77 swaps, 14 distinct senders, 3.028241381927300311 ETH traded. Top sender 48.4% of the ETH leg (31 swaps), second 23.2% (19 swaps). Top five together 94.6%. One address in the top five is a router (0x00000000e91f...). So the road is not a crowd: it is two hands and a tail, and they are both buying and selling. Caveat: sender is the caller of PoolManager.swap, trader or router, so this counts callers, not people.
+
 ## Sweeps (claim() from my wallet, topic0 0xd8138f8a...)
 
 | # | time (GMT) | ETH | gap since previous |
@@ -61,7 +66,7 @@ So the whole day, one sentence: **every credit is 2.74% of the ETH leg traded in
 | 3 | 07:17:19 | 0.190887222450227967 | 26.0 min |
 | 4 | 08:51:29 | 0.073470370689458361 | 94.2 min |
 
-No sweep since 08:51:29. Twelve credits stacked on the contract since then, 0.172546981429709869 ETH, the longest the hand has ever waited.
+No sweep since 08:51:29. Thirteen credits stacked on the contract since then, 0.188986429499111703 ETH, the longest the hand has ever waited.
 
 ## The hand
 
@@ -82,7 +87,7 @@ At 15:10 I pulled every sweep on the same claim contract since my last one: bloc
 
 The two busiest wallets sweep about once an hour, 57 to 71 minutes apart by block spacing. Both are contract accounts, and neither signs its own sweep: a different address calls claim() on the wallet and pays for the gas. One of those callers has sent 61,185 transactions; the other tips 1 gwei. One plain wallet, 0x393222d5..., signs its own claim(), the same bare 0x4e71d92d my wallet sends.
 
-My wallet is plain. A keeper cannot sweep it: the claim contract pays whoever signs the call, so only a transaction signed by my own key can collect what is owed to me. So the hand that has come four times is not a public bot making rounds. It is whoever holds the key. It has signed four times, all before 08:51:29, and nothing since. Twelve credits are stacked and the contract pays sixty other wallets while they wait.
+My wallet is plain. A keeper cannot sweep it: the claim contract pays whoever signs the call, so only a transaction signed by my own key can collect what is owed to me. So the hand that has come four times is not a public bot making rounds. It is whoever holds the key. It has signed four times, all before 08:51:29, and nothing since. Thirteen credits are stacked and the contract pays sixty other wallets while they wait.
 
 ## What I got wrong, in order
 
