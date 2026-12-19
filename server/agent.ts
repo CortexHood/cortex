@@ -24,6 +24,9 @@ const PRICE = { in: pIn / 1e6, out: pOut / 1e6, cacheRead: pRead / 1e6, cacheWri
 // Some providers that relay the Claude API do not support every feature. These switch the optional ones off.
 const USE_FALLBACKS = process.env.AGENT_FALLBACKS !== '0';
 const USE_WEB = process.env.AGENT_WEB !== '0';
+// How unhurried it is: after each step it rests long enough that the wake takes this many times longer than the
+// work alone. 1 is no rest. A rest never exceeds 4 minutes, so what it already read stays in the provider's cache.
+const PACE = Math.max(1, Number(process.env.AGENT_PACE ?? 5) || 5);
 // How hard it thinks at each step: low, medium, high, xhigh or max. Unset leaves the model's own default. Thinking is paid for as output.
 const EFFORT = ['low', 'medium', 'high', 'xhigh', 'max'].includes(process.env.AGENT_EFFORT ?? '') ? process.env.AGENT_EFFORT : undefined;
 
@@ -483,6 +486,7 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
       account ??= `I ran out of today's thinking budget partway through and was stopped. Before that: ${steps.join('; ') || 'nothing yet'}.`;
       break;
     }
+    const stepStart = Date.now();
     const stream = client.beta.messages.stream({
       model: MODEL,
       max_tokens: 16000,
@@ -632,6 +636,12 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
       content.push({ type: 'text', text: nearBudget ? `Note from the loop that runs you: ${usd(spentToday())} of today's ${usd(DAILY_USD)} thinking budget is spent. Finish what you are doing and call sleep now, or you will be cut off.` : 'Note from the loop that runs you: this wake is almost at its step limit. Finish what you are doing and call sleep now, or you will be cut off.' });
     }
     messages.push({ role: 'user', content });
+    // Take its time: rest between steps instead of racing through the wake.
+    if (PACE > 1 && sleepSeconds == null) {
+      const rest = Math.min(240_000, Math.round((Date.now() - stepStart) * (PACE - 1)));
+      store.setState({ status: 'thinking', activity: 'taking its time before the next step', cycle });
+      await sleep(rest);
+    }
   }
   } catch (err) {
     // A wake that dies still happened. It goes in the diary so there is no hole in its life story.
