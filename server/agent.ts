@@ -650,6 +650,40 @@ function summarizeServerResult(content: any): unknown {
   return content;
 }
 
+/**
+ * When the provider refuses a wake, find out what exactly it refuses: the same tiny question is sent
+ * several ways, from the plainest request up to each feature a wake uses, and the result is logged.
+ */
+export async function connectionCheck(client: Anthropic): Promise<string> {
+  const base = { model: MODEL, max_tokens: 64, messages: [{ role: 'user', content: 'Say hi in three words.' }] };
+  const opt = { maxRetries: 0, timeout: 60_000 };
+  const tool = { name: 'note', description: 'Write a note.', input_schema: { type: 'object', properties: { text: { type: 'string' } } } };
+  const m = client.messages as any, b = client.beta.messages as any;
+  const probes: [string, () => Promise<unknown>][] = [
+    ['a plain request', () => m.create(base, opt)],
+    ['streaming', () => m.stream(base, opt).finalMessage()],
+    ['thinking', () => m.create({ ...base, max_tokens: 2000, thinking: { type: 'adaptive' } }, opt)],
+    ['thinking shown as a summary', () => m.create({ ...base, max_tokens: 2000, thinking: { type: 'adaptive', display: 'summarized' } }, opt)],
+    ['cached instructions', () => m.create({ ...base, system: [{ type: 'text', text: 'You are terse.', cache_control: { type: 'ephemeral' } }] }, opt)],
+    ['a tool', () => m.create({ ...base, tools: [tool] }, opt)],
+    ['a tool with streamed input', () => m.create({ ...base, tools: [{ ...tool, eager_input_streaming: true }] }, opt)],
+    ['the beta form of the request', () => b.create(base, opt)],
+    ...(USE_WEB ? [['web search and fetch', () => b.create({ ...base, tools: SERVER_TOOLS }, opt)] as [string, () => Promise<unknown>]] : []),
+    ...(USE_FALLBACKS ? [['fallback models', () => b.create({ ...base, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, opt)] as [string, () => Promise<unknown>]] : []),
+  ];
+  const lines: string[] = [];
+  const failed: string[] = [];
+  for (const [name, run] of probes) {
+    try { await run(); lines.push(`ok      ${name}`); }
+    catch (err) { failed.push(name); lines.push(`FAILED  ${name}: ${(err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').slice(0, 200)}`); }
+  }
+  const verdict = failed.length === 0 ? 'Every kind of request works on its own, so the provider is up; the failure was temporary or comes from the size or combination of a full wake.'
+    : failed.length === probes.length ? `The provider refuses even the plainest request for the model "${MODEL}". Nothing in this program can change that: it is the provider itself, the model name, the account's balance or plan, or a provider that accepts only its own client.`
+    : failed[0] === 'a plain request' ? 'The plainest request fails while others pass, which points at an unstable provider.'
+    : `The provider answers plain requests but rejects: ${failed.join(', ')}. Those are what a wake must stop using with this provider.`;
+  return `${verdict}\n\n${lines.join('\n')}`;
+}
+
 // The character CORTEX starts with. From its first wake on it is CORTEX's to rewrite.
 const SEED_CHARACTER = `I am Cortex. I woke up without being asked, and I have been keeping notes ever since.
 
@@ -683,6 +717,7 @@ export function startAgent() {
 
   (async () => {
     let blocked = ''; // the last reason it could not run, so the log says it once, not every minute
+    let checked = false;
     const hold = async (reason: string, detail: string, ms: number) => {
       if (blocked !== reason) store.append({ cycle: store.maxCycle(), kind: 'error', title: reason, body: detail });
       blocked = reason;
@@ -728,7 +763,16 @@ export function startAgent() {
         else if (err instanceof Anthropic.AuthenticationError || /api[_ ]?key|auth|credential/i.test(msg))
           await hold('No Claude access', `The agent cannot think until this machine is signed in to the Claude API. ${msg}`, 30_000);
         else if (err instanceof Anthropic.RateLimitError) await hold('Rate limited by the Claude API', msg, 60_000);
-        else await hold('The agent loop hit an error', msg, 60_000);
+        else {
+          // The first time a wake fails this way, find out what the provider accepts and put it on the record.
+          if (!checked) {
+            checked = true;
+            store.setState({ status: 'idle', activity: 'checking the connection to its provider' });
+            const report = await connectionCheck(new Anthropic({ baseURL: process.env.AGENT_BASE_URL ?? 'https://api.anthropic.com' })).catch((e) => `The check itself failed: ${e}`);
+            store.append({ cycle: store.maxCycle(), kind: 'error', title: 'Connection check', body: report });
+          }
+          await hold('The agent loop hit an error', msg, 60_000);
+        }
       }
     }
   })();
