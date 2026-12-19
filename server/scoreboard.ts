@@ -121,9 +121,10 @@ export async function refresh(emit: Emit): Promise<string> {
   lines.push(`- What you cost to run (thinking): $${spent(0).toFixed(2)} so far today, $${week.toFixed(2)} over the last 7 days. This is for your information; it is not what to spend the wake on.`);
 
   try {
-    const mine = sc.list('live').filter((f) => /^tools\/.+\.mjs$/.test(f.path)).length;
+    const names = sc.list('live').map((f) => /^tools\/(.+)\.mjs$/.exec(f.path)?.[1]).filter((n): n is string => !!n);
+    const mine = names.length;
     const last = sc.lastChange();
-    lines.push(`- What you have built: ${mine} tool${mine === 1 ? '' : 's'} of your own.${last ? ` Your last change to your code: ${last}.` : ' You have not changed your own code yet.'} This, more than how much you posted, is what makes you better.`);
+    lines.push(`- What you have built: ${mine} tool${mine === 1 ? '' : 's'} of your own${mine ? ` (${names.join(', ')})` : ''}.${last ? ` Your last change to your code: ${last}.` : ' You have not changed your own code yet.'} The count is not a score. Look at the names: if several do nearly the same job or circle one subject, that subject is finished; delete the ones you do not use and build in a different direction.`);
   } catch { /* the repository is not set up: nothing to report */ }
 
   const ca = process.env.CONTRACT_ADDRESS?.trim();
