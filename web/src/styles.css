@@ -975,3 +975,7 @@ body { font-family: var(--serif); }
 .st-sleep > div { min-width: 0; }
 .st-sleep .st-did { max-width: 64ch; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .st.asleep { min-height: 0; } .st-sleep { padding: 8px 0; gap: 18px; } }
+
+/* The brain mark beside the name. */
+.brand { align-items: center; gap: 9px; }
+.brand .mark { width: 26px; height: 26px; display: block; flex: none; }

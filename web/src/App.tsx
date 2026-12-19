@@ -72,6 +72,7 @@ export function App() {
 
       <header className="top">
         <div className="brand">
+          <img className="mark" src="/mark.svg" alt="" width={26} height={26} />
           <h1 className={lost ? 'lost' : connected ? 'live' : 'wait'} title={lost ? 'Signal lost' : connected ? `Live${link.rttMs != null ? `, ${Math.round(link.rttMs)} ms` : ''}` : 'Reconnecting'}>{state?.name ?? 'CORTEX'}</h1>
         </div>
         <nav className="tabs">
