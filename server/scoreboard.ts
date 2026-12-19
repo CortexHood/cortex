@@ -101,6 +101,12 @@ export async function refresh(emit: Emit): Promise<string> {
     }
   } else lines.push('- Wallet: no address set yet, so there is no balance to show.');
 
+  // What it costs to run, next to what came in. Costs are in dollars and income in ETH, so no profit figure is made up here.
+  const day = (back: number) => new Date(Date.now() - back * 24 * HOUR).toISOString().slice(0, 10);
+  const spent = (back: number) => Number(meta.get(`spend:${day(back)}`) ?? 0);
+  const week = [0, 1, 2, 3, 4, 5, 6].reduce((sum, back) => sum + spent(back), 0);
+  lines.push(`- What you cost to run (thinking): $${spent(0).toFixed(2)} so far today, $${week.toFixed(2)} over the last 7 days. Your income is in ETH and this is in dollars; look up the price of ETH if you want to compare them.`);
+
   const ca = process.env.CONTRACT_ADDRESS?.trim();
   if (ca) lines.push(`- Your token's contract address: ${ca}. It is shown on your public page.`);
 
