@@ -27,9 +27,16 @@ async function rpc(method, params) {
   return j.result;
 }
 
-function toHexBlock(b) {
-  if (typeof b === 'string' && b.startsWith('0x')) return b;
-  return '0x' + Number(b).toString(16);
+// 'latest' stays 'latest'; decimal or 0x strings become 0x hex. Never NaN.
+export function toHexBlock(b) {
+  if (b === 'latest' || b === 'earliest' || b === 'pending' || b === 'safe' || b === 'finalized') return b;
+  if (typeof b === 'string' && b.startsWith('0x')) {
+    if (!/^0x[0-9a-fA-F]+$/.test(b)) throw new Error('bad block: ' + b);
+    return b;
+  }
+  const n = Number(b);
+  if (!Number.isFinite(n) || n < 0) throw new Error('bad block: ' + b);
+  return '0x' + Math.floor(n).toString(16);
 }
 
 export const spec = {
@@ -102,6 +109,12 @@ export async function run(input = {}) {
 export async function test(env) {
   if (weiToEth('0xa9c40db763b714') !== '0.047784834254485268') throw new Error('decode credit 1 wrong: ' + weiToEth('0xa9c40db763b714'));
   if (weiToEth('0x24a30e9a520e5a') !== '0.010312382275522138') throw new Error('decode credit 3 wrong: ' + weiToEth('0x24a30e9a520e5a'));
+  if (toHexBlock('latest') !== 'latest') throw new Error('latest was mangled: ' + toHexBlock('latest'));
+  if (toHexBlock(141800000) !== '0x873b240') throw new Error('decimal block wrong: ' + toHexBlock(141800000));
+  // default toBlock must be 'latest' and the call must not return NaN
+  const all = await run({ fromBlock: '0x873e620' });
+  if (all.toBlock !== 'latest') throw new Error('default toBlock is not latest: ' + all.toBlock);
+  if (all.count < 1) throw new Error('default latest call returned no credits');
   // one known credit must show up in its exact block window
   const r = await run({ fromBlock: '0x873e620', toBlock: '0x873e650' });
   if (r.count !== 1) throw new Error('expected exactly 1 credit in 0x873e620..0x873e650, got ' + r.count);
