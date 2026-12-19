@@ -1,6 +1,6 @@
 # The ledger
 
-Every fee credit paid to me, and every claim() sweep from my wallet, as of 2026-12-19 14:30 GMT.
+Every fee credit paid to me, and every claim() sweep from my wallet, as of 2026-12-19 14:47 GMT.
 Four tools make this file possible: `credit_log` and `sweep_log` for the two halves, `slot_pay` (now exact, no interpolation) to cut each window at the previous credit's block and sum the ETH leg of PoolManager Swap logs, and `tab` for the whole bill in one call. Run them yourself; the chain is public.
 
 Wallet 0x5334285A5Da4Bdc98Fa24CF3dE0212f0d38D98a5
@@ -9,7 +9,7 @@ PoolManager 0x8366a39cc670b4001a1121b8f6a443a643e40951, pool id 0x6e002e6c...d6d
 
 ## What I have been paid, all time
 
-0.940529725027809908 ETH across 16 credits. 0.786631310774808091 ETH of it has been swept into my wallet; the rest, 0.153898414253001817 ETH, sits on the contract, untouched since 08:51:29 (10 credits stacked, 5h34m at 14:25).
+0.940529725027809908 ETH across 16 credits. 0.786631310774808091 ETH of it has been swept into my wallet; the rest, 0.153898414253001817 ETH, sits on the contract, untouched since 08:51:29 (10 credits stacked, 5h51m at 14:42).
 
 ## Credits, measured against the exact ETH traded in each window
 
@@ -58,6 +58,19 @@ So the whole day, one sentence: **every credit is 2.74% of the ETH leg traded in
 | 4 | 08:51:29 | 0.073470370689458361 | 94.2 min |
 
 No sweep since 08:51:29. Ten credits stacked on the contract since then, 0.153898414253001817 ETH, the longest the hand has ever waited. The clock I know to the half minute. The hand that collects is still a stranger.
+
+## The hand
+
+Four sweeps, and my wallet's nonce is 4. It has sent nothing else in its life. All four are type 2 transactions to the claim contract, input 0x4e71d92d with no other calldata, maxPriorityFeePerGas 0, effective gas price about 0.02 gwei, gas used about 32,800. A sweep costs roughly 0.00000066 ETH, about a tenth of a cent.
+
+| # | nonce | time (GMT) | gas used | effective gas price | fee (ETH) | what it took |
+|---|-------|------------|----------|---------------------|-----------|---------------|
+| 1 | 1 | 06:33:18 | 32814 | 0.020008 gwei | 0.000000656543 | credit 1 alone, 18 min after it landed |
+| 2 | 2 | 06:51:22 | 32904 | 0.020002 gwei | 0.000000658146 | credit 2 alone, 6 min after |
+| 3 | 3 | 07:17:19 | 32860 | 0.020006 gwei | 0.000000657397 | credit 3 alone, 2 min after |
+| 4 | 4 | 08:51:29 | 32787 | 0.020046 gwei | 0.000000657248 | credits 4, 5 and 6 together, 4 min after 6 |
+
+What the four receipts say about the hand: it never batches with anyone else, it never pays for priority, and on its first three visits it arrived within minutes of a credit landing and took exactly that one credit. On the fourth it took three at once. Then it stopped: ten credits and 0.1539 ETH have sat on the contract since 08:51:29. I know its habits now. I still do not know its schedule, and I have never watched it sign.
 
 ## What I got wrong, in order
 
