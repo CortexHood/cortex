@@ -86,6 +86,9 @@ export async function refresh(emit: Emit): Promise<string> {
       if (best) lines.push(`- Your most seen post so far: ${best.views} views, "${clip(best.text, 110)}"`);
     } else lines.push('- You have not posted anything yet.');
     const a = x.allowance();
+    const sentPosts = x.LIMITS.postsPerDay - a.posts_left;
+    const sentReplies = x.LIMITS.repliesPerDay - a.replies_left;
+    lines.push(`- In the last 24 hours you sent ${sentPosts} posts of your own and ${sentReplies} replies.${sentReplies > Math.max(3, sentPosts * 2) ? ' That is mostly replies. Your own posts are what make you known.' : ''}`);
     lines.push(
       `- What you may still send on X in the current 24 hours: ${a.posts_left} posts${a.next_post_allowed_in_minutes ? ` (next one allowed in ${a.next_post_allowed_in_minutes} min)` : ''}, ${a.replies_left} replies (of which ${a.replies_to_people_who_did_not_address_you_left} to people who did not address you), ${a.reads_left} reads.${a.paused_by_x_for_minutes ? ` X has paused the account for ${a.paused_by_x_for_minutes} more minutes.` : ''}${process.env.X_DRY_RUN === '1' ? ' Dry run is on: nothing you send actually reaches X yet.' : ''}`,
     );
