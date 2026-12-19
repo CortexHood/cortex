@@ -169,7 +169,7 @@ export function wakeContext(wake: number, extra: string[] = []) {
 
   parts.push(
     me
-      ? `## Who you are\nYour own words, version ${me.version}, last rewritten during wake ${me.wake} (${span(now - me.ts)} ago). Rewrite it with self_update whenever it stops being true.\n\n${me.content}`
+      ? `## Who you are\n${me.wake === 0 ? 'This is the character you were given to start with. You have not rewritten it yet. It is yours: rewrite it with self_update whenever it stops being true.' : `Your own words, version ${me.version}, last rewritten during wake ${me.wake} (${span(now - me.ts)} ago). Rewrite it with self_update whenever it stops being true.`}\n\n${me.content}`
       : '## Who you are\nYou have not written this yet. Before you sleep, use self_update to say who you are, what you are trying to do and what you believe so far. You will read it first thing every time you wake.',
   );
 
