@@ -95,7 +95,17 @@ export interface AgentState {
   /** The token's contract address, shown in the page header. Set by the operator. */
   ca?: string;
   token: { symbol: string; mint: string; priceUsd: number | null };
-  github: { repo: string };
+  /** The public repository he runs from and commits to. */
+  github: {
+    repo: string;
+    url?: string;
+    /** The commit of the code that is running right now. */
+    running?: string;
+    runningUrl?: string;
+    /** Commits he made himself, and the latest of them. */
+    ownCommits?: number;
+    lastOwn?: { sha: string; ts: number; message: string; url?: string };
+  };
   x: { handle: string; followers?: number };
   /** The tools the agent has right now. It can do nothing else. */
   tools?: string[];

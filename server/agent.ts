@@ -212,6 +212,7 @@ const TOOLS: LocalTool[] = [
     async run({ message }, ctx) {
       if (!str(message)) throw new Error('message must say what you changed and why');
       const r = await sc.apply(message, reserved());
+      store.setState({ github: sc.source() });
       if (!r.adopted) return { output: r };
       meta.set('self.changedAtWake', String(ctx.cycle));
       ctx.emit('github', `Changed my own code: ${firstLine(message, 70)}`, message, {
@@ -229,6 +230,7 @@ const TOOLS: LocalTool[] = [
     async run({ reason }, ctx) {
       if (!str(reason)) throw new Error('reason is required');
       const r = sc.revert(reason);
+      store.setState({ github: sc.source() });
       ctx.emit('github', `Undid my last change: ${firstLine(reason, 70)}`, `Undone: ${r.undone}\nReason: ${reason}`, { repo: sc.repoName, sha: r.sha, url: r.url, message: `Undo: ${reason}`, files: [] } satisfies GithubData);
       return { output: { undone: r.undone, takes_effect: 'next wake' }, logged: true };
     },
@@ -437,7 +439,7 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
   const emit: Ctx['emit'] = (kind, title, body, data, action) => void store.append({ cycle, kind, action, title, body, data: data as Record<string, unknown> | undefined });
   const setStatus = (status: 'thinking' | 'acting' | 'reading', activity: string) => store.setState({ status, activity, cycle });
 
-  store.setState({ nextWakeAt: null, cycle });
+  store.setState({ nextWakeAt: null, cycle, github: sc.source() });
   setStatus('thinking', 'waking up');
   sc.ensure();
   let own = await sc.liveTools(reserved());
@@ -780,6 +782,7 @@ export function startAgent() {
     startedAt: Date.now(),
     cycle: store.maxCycle(),
     nextWakeAt: null,
+    github: sc.source(),
     tools: [...TOOLS.filter((t) => (!t.spec.name.startsWith('x_') || xConnected()) && (!t.spec.name.startsWith('wallet_') || walletOn())).map((t) => t.spec.name), ...(USE_WEB ? SERVER_TOOLS.map((t) => t.name) : [])],
     spend: { todayUsd: +spentToday().toFixed(4), capUsd: DAILY_USD },
   });

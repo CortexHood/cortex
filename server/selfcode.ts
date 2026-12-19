@@ -278,6 +278,23 @@ export function instructions() {
   const f = join(SELF, 'instructions.md');
   return existsSync(f) ? readFileSync(f, 'utf8').slice(0, 8000).trim() : '';
 }
+/** Where he runs from and what he has committed there himself, for the public page. */
+export function source() {
+  const sha = (process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.SOURCE_COMMIT ?? '').trim();
+  const author = `^${(process.env.AGENT_NAME ?? 'CORTEX').replace(/[^A-Za-z0-9 _-]/g, '')} <`;
+  let ownCommits = 0;
+  let lastOwn: { sha: string; ts: number; message: string; url?: string } | undefined;
+  if (hasGit && existsSync(join(REPO, '.git'))) {
+    try {
+      ownCommits = Number(git(['rev-list', '--count', `--author=${author}`, 'HEAD'])) || 0;
+      const row = git(['log', '-1', `--author=${author}`, '--format=%H%x1f%ct%x1f%s']);
+      if (row) { const [h, ct, message] = row.split('\x1f'); lastOwn = { sha: h, ts: Number(ct) * 1000, message: redact(message ?? '').slice(0, 220), url: commitUrl(h) }; }
+    } catch { /* no history yet */ }
+  }
+  const onGitHub = !!web && /^https:\/\/github\.com\//.test(web);
+  return { repo: repoName, url: onGitHub ? web : undefined, running: /^[0-9a-f]{40}$/.test(sha) ? sha : undefined, runningUrl: commitUrl(sha), ownCommits, lastOwn };
+}
+
 export function lastChange() {
   if (!hasGit || !existsSync(join(REPO, '.git'))) return null;
   try { return git(['log', '-1', '--format=%h %s (%cr)', '--', 'self']) || null; } catch { return null; }

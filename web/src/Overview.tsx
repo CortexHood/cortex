@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { AgentEvent, LiveMsg, MemoryData, StateSnapshot, Stats, WalletData } from '../../shared/events';
+import type { AgentEvent, AgentState, LiveMsg, MemoryData, StateSnapshot, Stats, WalletData } from '../../shared/events';
 import { serverNow, Tick } from './clock';
 import { summary } from './Console';
 import { Detail } from './Focus';
@@ -314,6 +314,8 @@ export function Overview({ events, pinned, state, stats, ops, spans, opLog, lost
           </div>
         </section>
 
+        <Source github={state?.github} now={now} />
+
         <section className="tile t-wallet">
           <header><h3>Wallet</h3><span>{state?.wallet.address ? short(state.wallet.address) : 'not connected'}</span></header>
           <div className="num flash" key={state?.wallet.balanceEth}>{eth(state?.wallet.balanceEth ?? 0)}<small>ETH</small></div>
@@ -339,5 +341,44 @@ export function Overview({ events, pinned, state, stats, ops, spans, opLog, lost
         </section>
       </aside>
     </div>
+  );
+}
+
+/** Where he runs from: his own public repository, which he also commits to. The loop is the point. */
+function Source({ github, now }: { github?: AgentState['github']; now: number }) {
+  if (!github?.url) return null;
+  const where = github.url.replace(/^https:\/\//, '');
+  const n = github.ownCommits ?? 0;
+  return (
+    <section className="tile t-src">
+      <header><h3>Code</h3><span>public</span></header>
+      <p className="src-say">He runs from his own repository, and rewrites that same repository himself.</p>
+      <div className="src-loop">
+        <svg viewBox="0 0 36 84" aria-hidden="true">
+          <rect className="src-ring" x="5" y="9" width="26" height="66" rx="13" />
+          <rect className="src-run" x="5" y="9" width="26" height="66" rx="13" pathLength={100} />
+          <path className="src-head" d="M27 39 L31 45 L35 39" />
+          <path className="src-head" d="M1 45 L5 39 L9 45" />
+        </svg>
+        <div className="src-rows">
+          <div>
+            <span>Runs from</span>
+            <a href={github.url} target="_blank" rel="noreferrer">{where}</a>
+            {github.running && <small>running commit {github.runningUrl ? <a href={github.runningUrl} target="_blank" rel="noreferrer">{github.running.slice(0, 7)}</a> : github.running.slice(0, 7)}</small>}
+          </div>
+          <div>
+            <span>Writes to</span>
+            <a href={`${github.url}/commits/main/self`} target="_blank" rel="noreferrer">the same repository</a>
+            <small>{n === 0 ? 'no commits of his own yet' : `${n} ${n === 1 ? 'commit' : 'commits'} of his own`}</small>
+          </div>
+        </div>
+      </div>
+      {github.lastOwn && (
+        <a className="src-last" href={github.lastOwn.url ?? github.url} target="_blank" rel="noreferrer">
+          <p>{github.lastOwn.message}</p>
+          <footer><code>{github.lastOwn.sha.slice(0, 7)}</code><time>his last commit, {ago(github.lastOwn.ts, now)}</time></footer>
+        </a>
+      )}
+    </section>
   );
 }
