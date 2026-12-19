@@ -35,7 +35,13 @@ const MODULES = resolve('node_modules');
 const REMOTE = process.env.REPO_URL || undefined;
 const BRANCH = process.env.REPO_BRANCH || 'main';
 const MAX_FILE = 60_000;
-const ALLOWED = [/^tools\/[a-z0-9_-]+\.mjs$/, /^lib\/[a-z0-9_-]+\.mjs$/, /^notes\/[a-z0-9_-]+\.md$/, /^instructions\.md$/, /^README\.md$/];
+// One file outside self/ is also the agent's: the README at the top of the repository, the first thing a visitor
+// reads. In its draft it is called front-page.md.
+const FRONT = 'front-page.md';
+const ALLOWED = [/^tools\/[a-z0-9_-]+\.mjs$/, /^lib\/[a-z0-9_-]+\.mjs$/, /^notes\/[a-z0-9_-]+\.md$/, /^instructions\.md$/, /^README\.md$/, /^front-page\.md$/];
+/** Where a file of the agent's lives in the repository. */
+const livePath = (p: string) => (p === FRONT ? join(REPO, 'README.md') : join(SELF, p));
+const liveFiles = () => [...walk(SELF).filter((f) => f !== FRONT), ...(existsSync(join(REPO, 'README.md')) ? [FRONT] : [])];
 
 const README = `# self
 
@@ -95,9 +101,9 @@ export function ensure() {
 function resetDraft() {
   rmSync(DRAFT, { recursive: true, force: true });
   mkdirSync(DRAFT, { recursive: true });
-  for (const f of walk(SELF)) {
+  for (const f of liveFiles()) {
     mkdirSync(dirname(join(DRAFT, f)), { recursive: true });
-    cpSync(join(SELF, f), join(DRAFT, f));
+    cpSync(livePath(f), join(DRAFT, f));
   }
 }
 
@@ -105,14 +111,14 @@ function safe(path: unknown) {
   if (typeof path !== 'string') throw new Error('path must be a string');
   const p = path.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^self\//, '');
   if (!ALLOWED.some((re) => re.test(p)))
-    throw new Error('That path is outside what you can edit. Allowed: tools/<name>.mjs, lib/<name>.mjs, notes/<name>.md, instructions.md, README.md (lowercase letters, digits, - and _).');
+    throw new Error('That path is outside what you can edit. Allowed: tools/<name>.mjs, lib/<name>.mjs, notes/<name>.md, instructions.md, README.md, front-page.md (lowercase letters, digits, - and _).');
   return p;
 }
-const root = (where: 'draft' | 'live') => (where === 'live' ? SELF : DRAFT);
 
-export const list = (where: 'draft' | 'live' = 'draft') => walk(root(where)).map((path) => ({ path, bytes: statSync(join(root(where), path)).size }));
+const fileOf = (where: 'draft' | 'live', p: string) => (where === 'live' ? livePath(p) : join(DRAFT, p));
+export const list = (where: 'draft' | 'live' = 'draft') => (where === 'live' ? liveFiles() : walk(DRAFT)).map((path) => ({ path, bytes: statSync(fileOf(where, path)).size }));
 export function read(path: string, where: 'draft' | 'live' = 'draft') {
-  const file = join(root(where), safe(path));
+  const file = fileOf(where, safe(path));
   if (!existsSync(file)) throw new Error(`There is no ${path} in your ${where} code.`);
   return readFileSync(file, 'utf8');
 }
@@ -133,15 +139,16 @@ export function remove(path: string) {
 
 /** What the draft would change if adopted. */
 export function diff() {
-  const live = new Set(walk(SELF));
+  const live = new Set(liveFiles());
   const draft = new Set(walk(DRAFT));
-  const lines = (dir: string, f: string) => readFileSync(join(dir, f), 'utf8').split('\n').length;
+  const text = (where: 'draft' | 'live', f: string) => readFileSync(fileOf(where, f), 'utf8');
+  const lines = (where: 'draft' | 'live', f: string) => text(where, f).split('\n').length;
   const out: { path: string; change: 'added' | 'changed' | 'removed'; additions: number; deletions: number }[] = [];
   for (const f of draft) {
-    if (!live.has(f)) out.push({ path: f, change: 'added', additions: lines(DRAFT, f), deletions: 0 });
-    else if (readFileSync(join(DRAFT, f), 'utf8') !== readFileSync(join(SELF, f), 'utf8')) out.push({ path: f, change: 'changed', additions: lines(DRAFT, f), deletions: lines(SELF, f) });
+    if (!live.has(f)) out.push({ path: f, change: 'added', additions: lines('draft', f), deletions: 0 });
+    else if (text('draft', f) !== text('live', f)) out.push({ path: f, change: 'changed', additions: lines('draft', f), deletions: lines('live', f) });
   }
-  for (const f of live) if (!draft.has(f)) out.push({ path: f, change: 'removed', additions: 0, deletions: lines(SELF, f) });
+  for (const f of live) if (!draft.has(f)) out.push({ path: f, change: 'removed', additions: 0, deletions: lines('live', f) });
   return out;
 }
 
@@ -230,13 +237,13 @@ export async function apply(message: string, reserved: Set<string>) {
   const result = await check(reserved);
   if (!result.ok) return { adopted: false as const, problems: result.problems };
   for (const c of changes) {
-    if (c.change === 'removed') rmSync(join(SELF, c.path));
-    else { mkdirSync(dirname(join(SELF, c.path)), { recursive: true }); cpSync(join(DRAFT, c.path), join(SELF, c.path)); }
+    if (c.change === 'removed') rmSync(livePath(c.path));
+    else { mkdirSync(dirname(livePath(c.path)), { recursive: true }); cpSync(join(DRAFT, c.path), livePath(c.path)); }
   }
   let sha = 'no-git';
   let pushed = false;
   if (hasGit) {
-    git(['add', '-A', '--', 'self']);
+    git(['add', '-A', '--', 'self', ...(changes.some((c) => c.path === FRONT) ? ['README.md'] : [])]);
     git(['commit', '-q', '-m', redact(message).slice(0, 2000)]);
     pushed = sync();
     sha = git(['rev-parse', 'HEAD']);

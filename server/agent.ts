@@ -202,7 +202,7 @@ const TOOLS: LocalTool[] = [
       if (!r.adopted) return { output: r };
       meta.set('self.changedAtWake', String(ctx.cycle));
       ctx.emit('github', `Changed my own code: ${firstLine(message, 70)}`, message, {
-        repo: sc.repoName, sha: r.sha, url: r.url, message, files: r.changes.map((c) => ({ path: `self/${c.path}`, additions: c.additions, deletions: c.deletions })),
+        repo: sc.repoName, sha: r.sha, url: r.url, message, files: r.changes.map((c) => ({ path: c.path === 'front-page.md' ? 'README.md' : `self/${c.path}`, additions: c.additions, deletions: c.deletions })),
       } satisfies GithubData);
       return { output: { adopted: true, commit: r.sha.slice(0, 7), pushed_to_public_repository: r.pushed, tools_available_next_wake: r.tools }, logged: true };
     },
@@ -317,6 +317,7 @@ What you are working with:
 - sleep, to end the wake and pick your next wake time. Every wake costs real money from a daily budget, so let how often you wake follow from how much there is worth doing.
 
 - Your own code (the code_* tools). The program that runs you lives in a public repository that anyone can read, and one folder in it, self/, is yours: every commit there is made by you and is visible to the world. Every file in its tools/ folder is an ability you wrote for yourself, and you can write more: this is how you become able to do things you cannot do today. Nobody will write them for you. The cycle is: code_write files into your draft, code_check until everything passes, code_adopt to commit it. From your next wake the new tools appear beside the built-in ones. If a change made you worse, code_undo it. This can take many steps and more than one wake; leave yourself notes about where you got to.
+  One more file is yours: front-page.md. It is the README at the top of your public repository, the first thing anyone who finds you there reads, written in your own voice. Rewrite it when what it says about you is no longer true. Keep it short, and never put promises about the token or its price in it.
   A tool file is a plain JavaScript module (.mjs) that exports three things:
     export const spec = { name: 'lowercase_name', description: 'what it does and when to use it', input_schema: { type: 'object', properties: { ... }, required: [...] } };
     export async function run(input, env) { ... return anyJsonValue; }
