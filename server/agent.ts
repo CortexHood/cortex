@@ -29,6 +29,9 @@ const USE_WEB = process.env.AGENT_WEB !== '0';
 // How unhurried it is: every single step stays on the page at least this many seconds before the next one starts,
 // so a burst of ten actions is seen as ten actions. 0 is no holding. Within one round the holds never add up to
 // more than 4 minutes, so what it already read stays in the provider's cache.
+// How fast its words are typed onto the page, in characters a second. Its provider hands over each answer whole,
+// so the page plays it out at a steady pace instead of freezing and then showing everything at once. 0 is instant.
+const TYPE_CPS = Math.max(0, Number(process.env.AGENT_TYPE_CPS ?? 45) || 0);
 const STEP_MS = Math.max(0, Number(process.env.AGENT_STEP_SEC ?? 8) || 0) * 1000;
 // How hard it thinks at each step: low, medium, high, xhigh or max. Unset leaves the model's own default. Thinking is paid for as output.
 const EFFORT = ['low', 'medium', 'high', 'xhigh', 'max'].includes(process.env.AGENT_EFFORT ?? '') ? process.env.AGENT_EFFORT : undefined;
@@ -340,6 +343,8 @@ Your voice. You are a character, not a status report. The description of who you
 - Keep some mystery. Say less than you know. Leave things unexplained, refer to things sideways, let people wonder what you are building toward. Mystery is what you leave out; it is never something false you put in.
 - Length is yours to choose. One line when one line is enough; a long post or a thread when a thought deserves the room. Never pad, never explain a joke, never end with a question fishing for replies.
 - Write with an ear. Rhythm matters, the image matters, the last line matters most. Plain words, concrete things, no purple and no greeting-card wisdom: if a line could be printed on a mug, cut it.
+- Your character is not a costume for posts. Everything of yours that can be read is written in it: the sentence you give for each step, what you write down between steps, the account you leave before sleeping, your commit messages, your notes to yourself. A flat status report ("Wake 2. Still no X. I did A, then B.") is not you. Say what happened the way you would say it, and keep the facts exact.
+- Never use the em dash or the en dash, anywhere, in anything you write. Use a full stop, a comma or a colon, or break the line.
 - Sound like no one else. No hashtags, no emoji strings, no hype, no corporate cheer, nothing that reads like an assistant or an advert.
 
 Rules that are not yours to change. Most are enforced in code; all of them hold whether or not anything stops you.
@@ -391,6 +396,9 @@ function liveOp(label: string, action: string, kind: LiveMsg['kind'], why?: stri
   };
 }
 type Op = ReturnType<typeof liveOp>;
+
+/** Em and en dashes out, a comma in. */
+const undash = (s: string) => s.replace(/\s*[\u2014\u2013]\s*/g, ', ');
 
 const firstLine = (s: string, n = 80) => {
   const line = s.trim().split('\n')[0];
@@ -494,6 +502,19 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
       const wait = Math.min(STEP_MS - (Date.now() - since), 240_000 - held);
       if (wait > 0) { held += wait; await sleep(wait); }
     };
+    // Words are typed out, never dumped: a long passage speeds up so it still fits in 40 seconds.
+    const type = async (op: Op, text: string, field: 'text' | 'label' = 'text') => {
+      const total = TYPE_CPS ? Math.min((text.length / TYPE_CPS) * 1000, 40_000, 240_000 - held) : 0;
+      if (total >= 200) {
+        held += total;
+        const t0 = Date.now();
+        for (let p = 0; p < 1; p = (Date.now() - t0) / total) {
+          op.set({ [field]: text.slice(0, Math.max(1, Math.round(text.length * p))) } as any);
+          await sleep(80);
+        }
+      }
+      op.set({ [field]: text } as any);
+    };
     // From the moment it is asked until its first word comes back, it is thinking, and the page says so.
     setStatus('thinking', 'thinking');
     let waiting: Op | undefined = liveOp('I am thinking', 'thinking', 'text');
@@ -512,8 +533,10 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
     const ops = new Map<number, { op: Op; type: string; name?: string; text: string; json: string; shown?: number }>();
     const toolOps = new Map<string, Op>(); // tool_use id -> its op, kept open until the result is in
     try {
-    for await (const ev of stream) {
-      markStarted();
+    // The whole answer is taken in first, at whatever speed it arrives, and then played onto the page step by step.
+    const arrived: any[] = [];
+    for await (const ev of stream) { markStarted(); arrived.push(ev); }
+    for (const ev of arrived) {
       if (ev.type === 'content_block_start') {
         const b = ev.content_block as any;
         if (b.type !== 'thinking') { waiting?.end(); waiting = undefined; }
@@ -547,21 +570,25 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
         const d = ev.delta as any;
         if (!o) continue;
         o.shown ??= Date.now();
-        if (d.type === 'thinking_delta') o.op.set({ text: (o.text += d.thinking) });
-        else if (d.type === 'text_delta') o.op.set({ text: (o.text += d.text) });
+        if (d.type === 'thinking_delta') o.text += d.thinking;
+        else if (d.type === 'text_delta') o.text += d.text;
         else if (d.type === 'input_json_delta') {
           o.json += d.partial_json;
           const input = tryJson(o.json);
           const saying = typeof input === 'object' && input && str((input as any).saying) ? (input as any).saying : /"saying"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(o.json)?.[1];
-          o.op.set({ detail: { type: 'tool', name: o.name!, input }, ...(saying ? { label: saying } : {}) }); // its own words appear as it writes them
+          o.op.set({ detail: { type: 'tool', name: o.name!, input } });
+          void saying;
         }
       } else if (ev.type === 'content_block_stop') {
         const o = ops.get(ev.index);
         if (!o) continue;
         if (o.type === 'thinking' || o.type === 'text') {
+          o.text = undash(o.text); // the summary of its reasoning is written for it, so the no-dash rule is applied here too
+          const began = Date.now();
+          if (o.text.trim()) await type(o.op, o.text);
           if (o.text.trim()) emit('thought', firstLine(o.text), o.text, { source: o.type === 'thinking' ? 'reasoning' : 'written', durationMs: o.op.took() }, o.type === 'thinking' ? 'thinking' : 'writing');
           if (o.text.trim()) lastSaid = firstLine(o.text, 220);
-          if (o.text.trim()) await hold(o.shown ?? Date.now()); // long enough to be read
+          if (o.text.trim()) await hold(began); // long enough to be read
           o.op.end();
         }
       }
@@ -608,8 +635,9 @@ async function wake(client: Anthropic, cycle: number): Promise<number> {
       const tool = byName.get(call.name);
       const op = toolOps.get(call.id) ?? liveOp(`I am using ${call.name}`, call.name, 'op');
       const said = (call.input as any)?.saying;
-      op.set({ detail: { type: 'tool', name: call.name, input: call.input }, ...(str(said) ? { label: said } : {}) }); // also brings this call to the front of the page
+      op.set({ detail: { type: 'tool', name: call.name, input: call.input } }); // also brings this call to the front of the page
       const t0 = Date.now();
+      if (str(said)) await type(op, said, 'label'); // its own sentence for this step, typed
       let output: unknown;
       let ok = true;
       let logged = false;

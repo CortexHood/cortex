@@ -130,6 +130,7 @@ function textProblem(text: unknown): string | null {
   const t = text.trim();
   if ([...t].length > LIMITS.maxChars) return `That is ${[...t].length} characters. The limit for one post is ${LIMITS.maxChars}. Cut it, or use x_thread to split it into parts.`;
   if (leaks(t)) return 'The text contains the value of a credential. That can never be posted.';
+  if (/[\u2014\u2013]/.test(t)) return 'The text contains an em dash or an en dash. You never use them. Rewrite it with a full stop, a comma or a colon.';
   if ((t.match(/@\w+/g) ?? []).length > 2) return 'More than two @mentions in one post reads as spam and gets accounts restricted. Use at most two.';
   if ((t.match(/#\w+/g) ?? []).length > 2) return 'More than two hashtags reads as spam. Use at most two.';
   if ((t.match(/https?:\/\/\S+/g) ?? []).length > 1) return 'More than one link reads as spam. Use at most one.';
