@@ -118,7 +118,7 @@ export async function refresh(emit: Emit): Promise<string> {
   const day = (back: number) => new Date(Date.now() - back * 24 * HOUR).toISOString().slice(0, 10);
   const spent = (back: number) => Number(meta.get(`spend:${day(back)}`) ?? 0);
   const week = [0, 1, 2, 3, 4, 5, 6].reduce((sum, back) => sum + spent(back), 0);
-  lines.push(`- What you cost to run (thinking): $${spent(0).toFixed(2)} so far today, $${week.toFixed(2)} over the last 7 days. Your income is in ETH and this is in dollars; look up the price of ETH if you want to compare them.`);
+  lines.push(`- What you cost to run (thinking): $${spent(0).toFixed(2)} so far today, $${week.toFixed(2)} over the last 7 days. This is for your information; it is not what to spend the wake on.`);
 
   try {
     const mine = sc.list('live').filter((f) => /^tools\/.+\.mjs$/.test(f.path)).length;
@@ -130,5 +130,5 @@ export async function refresh(emit: Emit): Promise<string> {
   if (ca) lines.push(`- Your token's contract address: ${ca}. It is shown on your public page.`);
 
   if (followers != null || balance != null) db.prepare('INSERT OR REPLACE INTO score (ts, followers, balance_eth) VALUES (?, ?, ?)').run(Date.now(), followers, balance);
-  return `## Scoreboard\nMeasured for you directly from X and the blockchain. These are the real numbers; judge yourself by them, not by how a post felt.\n${lines.join('\n')}`;
+  return `## Scoreboard\nMeasured for you directly from X and the blockchain. These are the real numbers. The ones that say whether you are spreading are followers and how your posts did; judge yourself by those, not by how a post felt.\n${lines.join('\n')}`;
 }
